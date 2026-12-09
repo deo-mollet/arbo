@@ -95,7 +95,14 @@ function createSync(root, { ignore, maxSize, onChange, log = console.log }) {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         const tmp = path.join(path.dirname(file), `.arbo-tmp-${crypto.randomBytes(4).toString('hex')}`);
         fs.writeFileSync(tmp, data);
-        fs.renameSync(tmp, file); // atomic: editors never see a half-written file
+        try {
+          fs.renameSync(tmp, file); // atomic: editors never see a half-written file
+        } catch (err) {
+          // Windows refuses to replace a file an editor or antivirus holds open for a moment: write in place.
+          fs.rmSync(tmp, { force: true });
+          if (!['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err;
+          fs.writeFileSync(file, data);
+        }
       } catch (err) { log(`! écriture de ${rel} impossible : ${err.message}`); known.delete(rel); return null; }
       return { type: 'put', path: rel, hash, data: msg.data };
     },
