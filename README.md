@@ -1,230 +1,242 @@
-# Arbo — une arborescence de fichiers partagée en live
+<p align="center">
+  <img src="docs/logo.svg" width="88" height="88" alt="">
+</p>
 
-Arbo permet à un groupe de personnes de travailler sur **le même dossier** en même temps, chacun sur son ordinateur :
+<h1 align="center">Arbo</h1>
 
-- Un ordinateur **héberge** le dossier (l'hôte).
-- Les autres **rejoignent** avec leur nom et le **code secret** de la session. L'hôte **accepte ou refuse** chaque connexion.
-- Tout le trafic est **chiffré** (AES-256-GCM) : sur le même Wi-Fi, personne d'autre ne peut lire ni modifier tes fichiers.
-- Chaque modification (création, édition, suppression, renommage) est **propagée en live** à tout le monde.
-- Chacun place sa copie **où il veut** sur sa machine et l'ouvre avec **l'éditeur de son choix** (WebStorm, VS Code, Vim…). Arbo surveille le disque, pas l'éditeur.
-- Un **tableau croquis** dans le navigateur : tout le monde dessine dessus en direct, voit les curseurs des autres, l'arborescence partagée et qui modifie quel fichier.
+<p align="center">
+  Partage un dossier en direct avec ton équipe. Chacun le garde où il veut et l'ouvre dans son éditeur.
+</p>
 
-```
-             ┌──────────── Hôte (Alice) ────────────┐
-             │  ~/projets/hackathon   ← source de vérité
-             │  arbo host ./hackathon               │
-             └───────▲──────────────────▲───────────┘
-                     │ WebSocket        │ WebSocket
-     ┌───────────────┴───┐        ┌─────┴──────────────────┐
-     │ Bob — VS Code     │        │ Chloé — WebStorm       │
-     │ D:\code\hack      │        │ ~/Desktop/equipe       │
-     │ arbo join …       │        │ arbo join …            │
-     └───────────────────┘        └────────────────────────┘
-```
+<p align="center">
+  <a href="https://github.com/deo-mollet/arbo/actions/workflows/test.yml"><img src="https://github.com/deo-mollet/arbo/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=node.js&logoColor=white" alt="Node.js 20 ou plus">
+  <img src="https://img.shields.io/badge/d%C3%A9pendances-1-2457C5" alt="Une seule dépendance">
+  <img src="https://img.shields.io/badge/chiffrement-AES--256--GCM-1E7F4F" alt="Chiffrement AES-256-GCM">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/deo-mollet/arbo?color=6B4E2E" alt="Licence MIT"></a>
+</p>
+
+<p align="center">
+  <a href="#démarrage-rapide">Démarrage rapide</a> ·
+  <a href="#utilisation">Utilisation</a> ·
+  <a href="#tableau-croquis">Tableau croquis</a> ·
+  <a href="#sécurité">Sécurité</a> ·
+  <a href="#dépannage">Dépannage</a> ·
+  <a href="docs/protocole.md">Fonctionnement interne</a>
+</p>
+
+<p align="center">
+  <img src="docs/tableau.png" width="900" alt="Le tableau croquis d'Arbo : trois personnes dessinent un schéma ; à droite, l'équipe connectée, l'arborescence partagée avec les fichiers modifiés surlignés, et le fil d'activité.">
+</p>
 
 ---
+
+Alice héberge le projet sur son Mac et code dans WebStorm. Bob l'a dans `D:\hackathon` et code dans VS Code. Chloé l'a sur son bureau. Quand l'un d'eux enregistre un fichier, les autres l'ont **en moins d'une seconde**. Pas de compte, pas de cloud, pas de `git pull` toutes les cinq minutes.
+
+## Fonctionnalités
+
+- **Synchro en direct** : créations, modifications, suppressions et renommages, dans les deux sens.
+- **N'importe quel éditeur** : Arbo surveille le disque, pas l'éditeur. WebStorm, VS Code, Vim, tout fonctionne.
+- **L'hôte décide** : chaque personne doit être acceptée. `kick` et `ban` à tout moment.
+- **Chiffré de bout en bout** : code de session secret et AES-256-GCM. Sur le Wi-Fi d'un hackathon, personne d'autre ne peut lire vos fichiers.
+- **Tableau croquis partagé** : schémas à plusieurs, curseurs des autres, et qui modifie quel fichier, en direct.
+- **Rien ne se perd** : rejoindre avec un dossier déjà rempli envoie tes fichiers à l'équipe au lieu de les supprimer.
+- **Tes secrets restent chez toi** : `.env`, clés SSH et certificats ne sont jamais partagés.
+- **Léger** : Node.js et une seule dépendance ([`ws`](https://github.com/websockets/ws)).
 
 ## Démarrage rapide
 
-Prérequis : **Node.js 20+** (pour `fs.watch` récursif sur macOS, Windows et Linux). Tout le monde récupère ce dépôt, puis :
+Il faut [Node.js](https://nodejs.org) 20 ou plus récent sur chaque ordinateur.
 
 ```bash
+git clone https://github.com/deo-mollet/arbo.git
+cd arbo
 npm install
-npm link        # rend la commande `arbo` disponible partout (sinon : node bin/arbo.js …)
-
-# Sur l'ordinateur qui héberge (il affiche son IP, le code secret et la commande à donner aux autres)
-arbo host ./mon-projet --name Alice
-
-# Sur chaque autre ordinateur (le dossier local peut être n'importe où)
-arbo join 192.168.1.20:4242 ~/n-importe-ou/mon-projet --name Bob --code ZtQVG_LB0fcrP985Z5vy9g
+npm link            # rend la commande « arbo » disponible partout
 ```
 
-Le code change à chaque démarrage de l'hôte. **Envoie-le en message privé** (pas sur un écran projeté ni dans un canal public).
+**1. Une personne héberge le dossier :**
 
-Options : `--port 4242` (hôte), `--max-size 10` (taille max d'un fichier, en Mo).
-
-Côté hôte, chaque demande s'affiche :
-
-```
-? Bob (192.168.1.34) veut rejoindre. Accepter ? [o/N]
+```bash
+arbo host ~/hackathon/projet --name Alice
 ```
 
-- `o` → Bob reçoit tout le dossier, puis les changements en live.
-- `N` (ou Entrée) → la connexion est fermée, Bob voit « Refusé par l'hôte ».
+```
+● Arbo partage projet /Users/alice/hackathon/projet
 
-Commandes disponibles dans le terminal de l'hôte :
+  Envoie cette commande à ton équipe, en message privé :
+    arbo join 192.168.1.20:4242 projet --name <nom> --code ZtQVG_LB0fcrP985Z5vy9g
 
-| Commande        | Effet                                        |
-|-----------------|----------------------------------------------|
-| `users`         | Liste les personnes connectées               |
-| `kick <nom>`    | Déconnecte quelqu'un                         |
-| `ban <nom>`     | Déconnecte et refuse automatiquement ce nom  |
+  Tableau croquis : http://127.0.0.1:56239/?t=a1d5…  (tape « tableau » pour l'ouvrir)
+```
 
----
+**2. Les autres rejoignent avec cette commande**, en mettant leur nom et le dossier de leur choix :
+
+```bash
+arbo join 192.168.1.20:4242 ~/code/projet --name Bob --code ZtQVG_LB0fcrP985Z5vy9g
+```
+
+**3. L'hôte accepte :**
+
+```
+? Bob (192.168.1.34) veut rejoindre. Accepter ? [o/N] o
++ Bob a rejoint
+```
+
+Le dossier de Bob se remplit. Chacun ouvre son dossier dans son éditeur et travaille normalement. **Garde le terminal `arbo` ouvert** pendant la session.
+
+> [!TIP]
+> Sans `npm link`, remplace `arbo` par `node bin/arbo.js` depuis le dossier du dépôt.
+
+## Utilisation
+
+### Commandes
+
+| Commande | Description |
+|----------|-------------|
+| `arbo host <dossier>` | Partage un dossier (il est créé s'il n'existe pas) |
+| `arbo join <ip:port> <dossier> --name <nom> --code <code>` | Rejoint une session dans un dossier local |
+
+| Option | Par défaut | Description |
+|--------|------------|-------------|
+| `--name` | ton nom d'utilisateur | Nom affiché aux autres (obligatoire pour `join`) |
+| `--code` | | Code de session donné par l'hôte (`join`) |
+| `--port` | `4242` | Port de l'hôte |
+| `--max-size` | `10` | Taille maximale d'un fichier, en Mo |
+
+### Dans le terminal de l'hôte
+
+| Tape | Pour |
+|------|------|
+| `o` / `n` | Accepter ou refuser la demande affichée |
+| `users` | Voir qui est connecté |
+| `kick <nom>` | Déconnecter quelqu'un |
+| `ban <nom>` | Déconnecter quelqu'un et refuser ses prochaines demandes |
+| `code` | Réafficher la commande à envoyer à l'équipe |
+| `tableau` | Ouvrir le tableau croquis dans le navigateur |
+| `Ctrl+C` | Arrêter la session (les fichiers restent sur chaque ordinateur) |
+
+Côté client, `tableau` ouvre aussi le tableau.
+
+### Ignorer des fichiers
+
+Crée un fichier `.arboignore` à la racine du dossier, avec un motif par ligne :
+
+```gitignore
+dist
+*.log
+coverage
+```
+
+`.git`, `node_modules`, `.idea`, `.vscode` et les secrets sont déjà ignorés ([liste complète](docs/protocole.md#fichiers-ignorés)).
 
 ## Tableau croquis
 
-Chaque personne reçoit **son propre lien** dans son terminal, qui pointe vers **son propre ordinateur** :
+Chaque personne reçoit **son propre lien** dans son terminal. Le tableau tourne sur son ordinateur et passe par la connexion chiffrée.
 
-```
-Tableau croquis (sur cet ordinateur) : http://127.0.0.1:56243/?t=3f9a…
-```
+- Dessine à la souris, au stylet ou au doigt, chacun dans sa couleur.
+- Vois les **curseurs** des autres et qui est en train de dessiner.
+- Suis l'**arborescence en direct** : un fichier modifié s'illumine dans la couleur de son auteur.
+- Lis le **fil d'activité** : « Bob a modifié src/api.js, à l'instant ».
+- Enregistre le tableau en **PNG**.
 
-`arbo` sert la page uniquement sur 127.0.0.1 et relaie le tableau vers l'hôte dans la connexion chiffrée : rien du tableau ne passe en clair sur le réseau.
+| Raccourci | Action |
+|-----------|--------|
+| `P` | Crayon |
+| `E` | Gomme (efface les traits touchés) |
+| `1` `2` `3` | Trait fin, moyen, épais |
+| `Ctrl+Z` / `⌘Z` | Annuler mon dernier trait |
+| `Échap` | Annuler « Tout effacer » |
 
-Sur ce tableau :
-
-- **Dessin en direct** : chaque trait apparaît chez les autres pendant qu'il est tracé, dans la couleur de son auteur. Le bouton « Tout effacer » efface pour tout le monde.
-- **Curseurs** des autres participants, avec leur nom.
-- **Connectés** : la liste des personnes dans la session.
-- **Fichiers partagés** : l'arborescence en direct ; un fichier modifié est surligné quelques secondes avec le nom de son auteur.
-- **Activité en direct** : « 14:02:31 Bob a modifié src/app.js ».
-
-Le lien contient un jeton aléatoire, et seule la page d'Arbo elle-même (vérification de l'`Origin`) peut s'y connecter : un site web ouvert dans un autre onglet ne peut pas y accéder. Les dessins vivent en mémoire chez l'hôte (perdus quand il s'arrête).
-
----
-
-## Comment ça marche
-
-### Rôles
-
-- **Hôte** : serveur WebSocket + son propre dossier. C'est la **source de vérité** : tout changement passe par lui et il le rediffuse aux autres.
-- **Client** : se connecte, attend l'acceptation, synchronise son dossier local, puis envoie/reçoit les changements.
-
-Les chemins échangés sont toujours **relatifs à la racine partagée** (`src/app.js`, jamais `/Users/bob/...`), c'est pourquoi chacun peut mettre le dossier où il veut, même sur un OS différent (les `\` Windows sont convertis en `/`).
-
-### Cycle de vie d'une connexion
-
-1. **Poignée de main** : chaque côté envoie un nombre aléatoire (`nonce`, en clair). Les deux dérivent des clés propres à cette connexion à partir du code de session et des deux nonces (HKDF-SHA256).
-2. Le client envoie `hello { name }`, **chiffré**. Si l'hôte ne peut pas le déchiffrer (mauvais code), la connexion est coupée (code 4001) **sans même te le demander**.
-3. L'hôte demande la décision dans son terminal → `accepted` ou `rejected`.
-4. Si accepté, l'hôte envoie le `manifest` : `{ chemin: hash }` de tous les fichiers.
-5. Le client compare avec son disque et demande (`get`) les fichiers manquants ou différents : **la version de l'hôte gagne**. Les fichiers qui n'existent que chez le client sont **envoyés** à l'hôte, jamais supprimés : rejoindre ne détruit pas de travail local.
-6. Ensuite, synchro live dans les deux sens.
-
-### Synchro live
-
-Chaque côté surveille son dossier avec `fs.watch(dir, { recursive: true })`. À chaque événement :
-
-1. On relit le fichier (ou on constate qu'il n'existe plus).
-2. On calcule son hash SHA-1.
-3. Si le hash est identique au **dernier hash connu** pour ce chemin → on ignore (c'est notre propre écriture qui revient en écho, ou un événement en double de l'éditeur).
-4. Sinon on envoie `put` ou `delete`, et on mémorise le nouveau hash.
-
-Quand on **reçoit** un `put`/`delete`, on mémorise le hash **avant** d'écrire sur le disque, pour que l'événement du watcher soit ignoré à l'étape 3. Les écritures se font dans un fichier temporaire puis `rename` (atomique), pour qu'un éditeur ne lise jamais un fichier à moitié écrit.
-
-Les événements sont regroupés (debounce ~100 ms par chemin) : WebStorm et VS Code font souvent plusieurs écritures/renommages pour une seule sauvegarde (« safe write »).
-
-Un renommage est simplement vu comme `delete` + `put` : c'est suffisant pour un hackathon.
-
-### Protocole (messages JSON chiffrés sur WebSocket)
-
-Après la poignée de main, chaque message est du JSON chiffré en AES-256-GCM, envoyé en trame binaire : une clé par sens, un compteur comme IV. Un message rejoué, réordonné ou modifié ne se déchiffre pas et coupe la connexion.
-
-| Message                                   | Sens            | Rôle                                  |
-|-------------------------------------------|-----------------|---------------------------------------|
-| `hello { name }`                          | client → hôte   | Demande d'accès                       |
-| `accepted { color }` / `rejected { reason }` | hôte → client | Décision de l'hôte (aussi envoyé à l'expulsion) |
-| `manifest { files: { path: hash } }`      | hôte → client   | État complet du dossier               |
-| `get { path }`                            | client → hôte   | Demande le contenu d'un fichier       |
-| `put { path, hash, data }`                | les deux sens   | Contenu d'un fichier (`data` en base64) |
-| `delete { path }`                         | les deux sens   | Suppression d'un fichier ou dossier   |
-| `presence { users: [{name,color}] }`      | hôte → tous     | Qui est connecté                      |
-| `board { msg }`                           | les deux sens   | Message du tableau relayé (voir plus bas) |
-
-Quand l'hôte reçoit un `put`/`delete` d'un client, il l'applique sur son disque puis le **rediffuse à tous les autres clients**.
-
-Messages du tableau (page web ↔ `arbo` local, puis relayés à l'hôte dans `board { msg }`, avec `open`/`close` quand un onglet s'ouvre ou se ferme) :
-
-| Message                                     | Sens           | Rôle                                   |
-|---------------------------------------------|----------------|----------------------------------------|
-| `board { token }`                           | page → local   | Ouvre le tableau (jeton invalide = fermé) |
-| `init { me, strokes, files }`               | hôte → page    | État complet à l'ouverture             |
-| `draw { id, pts: [[x,y]] }`                 | les deux sens  | Points ajoutés à un trait              |
-| `clear`                                     | les deux sens  | Efface le tableau pour tous            |
-| `cursor { x, y }` / `{ name, color, x, y }` | les deux sens  | Position de la souris                  |
-| `activity { user, color, op, path }`        | hôte → page    | Quelqu'un a modifié/supprimé un fichier |
-
-### Fichiers ignorés
-
-Par défaut : `.git/`, `node_modules/`, `.idea/`, `.vscode/`, `.DS_Store`, et les fichiers temporaires d'éditeur (`*.swp`, `*~`, `___jb_tmp___`, `___jb_old___`).
-`.idea/` et `.vscode/` sont ignorés exprès : chacun garde la config de **son** éditeur, et personne ne peut y glisser une tâche qui s'exécute toute seule (ni un hook dans `.git/`).
-
-**Secrets jamais partagés** : `.env`, `.env.local`, `.env.*.local`, `.env.development`, `.env.production`, `.env.test`, `*.pem`, `*.key`, `*.p12`, `id_rsa*`, `id_ed25519*`. (`.env.example` est partagé.)
-
-Ajoutez vos propres règles dans un fichier `.arboignore` à la racine (un motif par ligne, ex. `dist/`, `*.log`).
-
----
+Le tableau suit le thème clair ou sombre du système et s'adapte aux petits écrans.
 
 ## Sécurité
 
-Qui peut faire quoi :
+| Qui | Ce qu'il peut faire |
+|-----|---------------------|
+| Quelqu'un sur le même Wi-Fi, sans le code | **Rien** : il ne voit que des octets chiffrés, et sa connexion est coupée avant d'atteindre l'hôte |
+| Quelqu'un qui a le code | Demander à entrer. **Rien** n'est envoyé tant que l'hôte n'a pas accepté |
+| Une personne acceptée | Lire et modifier les fichiers **du dossier partagé seulement** |
+| Un site web ouvert dans ton navigateur | **Rien** : le tableau n'accepte que sa propre page, avec son jeton |
 
-| Personne                                | Ce qu'elle peut faire                                                   |
-|-----------------------------------------|-------------------------------------------------------------------------|
-| Quelqu'un sur le même Wi-Fi, sans le code | Rien : il ne voit que des octets chiffrés, et sa connexion est coupée avant d'atteindre l'hôte |
-| Quelqu'un qui a le code, pas encore accepté | Attendre ; rien n'est envoyé tant que l'hôte n'a pas tapé `o`         |
-| Une personne acceptée                   | Lire et modifier les fichiers **du dossier partagé seulement**          |
-| Un site web ouvert dans ton navigateur  | Rien : le tableau refuse les autres origines et exige le jeton          |
+- **Code de session de 128 bits**, nouveau à chaque lancement : impossible à deviner.
+- **Chaque message est chiffré et authentifié** (AES-256-GCM, clés uniques par connexion). Un message écouté, modifié ou rejoué est inutilisable.
+- **Confinement** : les chemins qui sortent du dossier (`..`, chemins absolus) et les liens symboliques sont refusés.
+- **Secrets jamais partagés** : `.env`, `*.pem`, `*.key`, clés SSH.
 
-Protections :
+> [!WARNING]
+> Une personne acceptée peut modifier **tout** le dossier partagé, y compris les scripts de `package.json`. N'accepte que ton équipe, et envoie le code en message privé.
 
-- **Code de session de 128 bits**, nouveau à chaque démarrage : impossible à deviner, même hors ligne à partir du trafic capturé.
-- **Chiffrement et authentification de chaque message** (AES-256-GCM, clés uniques par connexion et par sens via HKDF). Protège contre l'écoute, la modification et le rejeu.
-- **L'hôte décide** : seule une personne qui a le code arrive jusqu'à la question « Accepter ? ». `kick`/`ban` à tout moment. Les tentatives avec un mauvais code s'affichent chez l'hôte.
-- **Connexions inactives coupées** après 15 s si la personne ne s'est pas présentée.
-- **Confinement au dossier** : chemins absolus ou contenant `..` refusés ; liens symboliques jamais suivis (ni en lecture ni en écriture) ; `.git/`, `.vscode/`, `.idea/` et les secrets jamais échangés.
-- **Taille max** par fichier (10 Mo par défaut, `--max-size`).
-- **Tableau local** : servi sur 127.0.0.1 uniquement, jeton aléatoire, `Origin` vérifiée, texte des autres affiché avec `textContent` (pas d'injection HTML).
+Les détails (poignée de main, dérivation des clés) sont dans [docs/protocole.md](docs/protocole.md#chiffrement).
 
-Ce que ça ne protège pas :
+## Dépannage
 
-- **Les personnes que tu acceptes** peuvent modifier tout le dossier partagé (ex. un script `npm` dans `package.json`). N'accepte que ton équipe.
-- **Le code lui-même** : quiconque le voit peut demander à entrer (mais tu dois toujours accepter).
-- L'hôte ne prouve pas son identité autrement que par la connaissance du code : vérifie l'IP que tu tapes.
+<details>
+<summary><b>« Connexion impossible : personne n'écoute à cette adresse »</b></summary>
 
----
+Vérifie l'IP et le port affichés par l'hôte, et que `arbo host` tourne toujours. La première fois, macOS ou Windows demande si Node.js peut accepter les connexions entrantes : l'hôte doit répondre **Autoriser** (sur Windows, cocher « Réseaux privés »).
+</details>
 
-## Limites connues (choix assumés pour le hackathon)
+<details>
+<summary><b>« Hôte injoignable » sur le Wi-Fi d'un événement</b></summary>
 
-- **Conflits : la dernière écriture gagne.** Si deux personnes sauvegardent le même fichier à la même seconde, l'une des deux versions est écrasée. Pas d'édition collaborative caractère par caractère (ce serait du CRDT, type Yjs).
-- **Fichiers entiers** envoyés à chaque sauvegarde, pas des diffs. Parfait pour du code, pas pour des vidéos de 2 Go.
-- **Hôte obligatoire** : si l'hôte se déconnecte, la session s'arrête. Les copies locales restent intactes.
-- Les dossiers vides ne sont pas synchronisés (comme Git).
-- Un fichier supprimé par les autres pendant qu'on était déconnecté **revient** quand on se reconnecte (on préfère renvoyer un fichier en trop que d'en perdre un).
-- `.arboignore` : un motif s'applique à un nom (`dist`, `*.log`), pas à un chemin (`src/*.js`).
+Beaucoup de réseaux publics isolent les appareils entre eux. Deux solutions :
 
----
+- un **partage de connexion** depuis un téléphone pour toute l'équipe ;
+- **[Tailscale](https://tailscale.com)** sur chaque ordinateur, puis l'IP Tailscale de l'hôte (`100.x.x.x:4242`).
+</details>
 
-## Structure du projet
+<details>
+<summary><b>« Le port 4242 est déjà utilisé »</b></summary>
 
-```
-arbo/
-├── package.json        # dépendance unique : ws
-├── bin/arbo.js         # CLI : `host` et `join`, prompt d'acceptation
-├── src/
-│   ├── host.js         # serveur WebSocket, approbation, rediffusion
-│   ├── client.js       # connexion, synchro initiale, relais du tableau
-│   ├── secure.js       # code de session, poignée de main, chiffrement AES-256-GCM
-│   ├── board-server.js # serveur local (127.0.0.1) de la page du tableau
-│   ├── sync.js         # watcher + hash + écriture atomique (partagé host/client)
-│   └── paths.js        # normalisation et validation des chemins, ignore
-├── public/board.html   # tableau croquis (une seule page, sans dépendance)
-└── test/
-    └── sync.test.js    # hôte + 2 clients en local, sécurité comprise
-```
+Lance l'hôte sur un autre port, par exemple `arbo host ./projet --port 5000`, et les autres rejoignent avec `:5000`.
+</details>
 
-## Tests
+<details>
+<summary><b>Windows : PowerShell refuse d'exécuter « arbo »</b></summary>
+
+Tape `arbo.cmd` à la place de `arbo`, ou `node bin/arbo.js` depuis le dossier du dépôt.
+</details>
+
+<details>
+<summary><b>Deux personnes ont modifié le même fichier en même temps</b></summary>
+
+La dernière sauvegarde gagne. Arbo synchronise des fichiers, pas des frappes : répartissez-vous les fichiers, ou parlez-vous avant de toucher au même.
+</details>
+
+## Limites
+
+- **Conflits** : la dernière sauvegarde écrase la précédente. Pas d'édition simultanée caractère par caractère.
+- **Fichiers entiers** : chaque sauvegarde renvoie tout le fichier. Idéal pour du code, pas pour des vidéos.
+- **L'hôte doit rester connecté** : s'il s'arrête, la session aussi. Les copies locales restent intactes.
+- **Reconnexion** : un fichier supprimé pendant ton absence revient quand tu te reconnectes (Arbo préfère un fichier en trop à un fichier perdu).
+- Les dossiers vides ne sont pas synchronisés, et le tableau est effacé quand l'hôte s'arrête.
+
+## Développement
 
 ```bash
 npm test
 ```
 
-Lance un hôte et deux clients dans des dossiers temporaires et vérifie : synchro initiale, envoi des fichiers locaux, propagation client → hôte → autre client, suppression, refus d'un utilisateur, mauvais code coupé sans solliciter l'hôte, trame en clair refusée, chiffrement (rejeu, altération, mauvais code), secrets non partagés, tableau (jeton, `Origin`, relais chiffré).
+Les tests lancent un hôte et deux clients dans des dossiers temporaires, puis vérifient la synchro, les refus, le chiffrement (rejeu, altération, mauvais code), les secrets et le tableau. L'intégration continue les exécute sur Linux, macOS et Windows, avec Node 20 et 22.
 
-## Idées pour la suite
+```
+arbo/
+├── bin/arbo.js          Interface en ligne de commande
+├── src/
+│   ├── host.js          Serveur, acceptation, rediffusion, tableau
+│   ├── client.js        Connexion, synchro initiale, relais du tableau
+│   ├── sync.js          Surveillance du dossier, écriture atomique
+│   ├── secure.js        Code de session et chiffrement
+│   ├── board-server.js  Page du tableau, servie en local
+│   ├── paths.js         Validation des chemins, fichiers ignorés
+│   └── term.js          Couleurs et questions du terminal
+├── public/board.html    Tableau croquis (une seule page, sans dépendance)
+└── test/                Tests (node:test)
+```
 
-- Interface web de l'hôte avec boutons Accepter/Refuser
-- Code de session réutilisable entre deux redémarrages de l'hôte
-- Gomme / annuler sur le tableau, export PNG
-- Édition simultanée d'un même fichier sans conflit (CRDT, Yjs)
+Les contributions sont bienvenues : ouvre une [issue](https://github.com/deo-mollet/arbo/issues) pour discuter d'une idée, ou une pull request avec un test.
+
+## Licence
+
+[MIT](LICENSE)
