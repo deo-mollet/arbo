@@ -1,5 +1,5 @@
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
 // .git/.idea/.vscode stay local: own editor config, and nobody can plant git hooks or auto-run tasks.
 // Secrets (.env, keys) are never shared.
@@ -7,8 +7,10 @@ const DEFAULT_IGNORE = ['.git', 'node_modules', '.idea', '.vscode', '.DS_Store',
   '*___jb_tmp___', '*___jb_old___', '.arbo-tmp-*',
   '.env', '.env.*local', '.env.development', '.env.production', '.env.test', '*.pem', '*.key', '*.p12', 'id_rsa*', 'id_ed25519*'];
 
-// Returns a clean "a/b/c" path, or null if it could point outside the shared root.
-function safeRel(p) {
+export type Ignore = (rel: string) => boolean;
+
+/** Returns a clean "a/b/c" path, or null if it could point outside the shared root. */
+export function safeRel(p: unknown): string | null {
   if (typeof p !== 'string' || !p || p.length > 1024 || p.includes('\0')) return null;
   const n = p.replace(/\\/g, '/');
   if (n.startsWith('/') || /^[a-zA-Z]:/.test(n)) return null;
@@ -16,7 +18,7 @@ function safeRel(p) {
   return n;
 }
 
-function makeIgnore(root) {
+export function makeIgnore(root: string): Ignore {
   const pats = [...DEFAULT_IGNORE];
   try {
     pats.push(...fs.readFileSync(path.join(root, '.arboignore'), 'utf8').split(/\r?\n/)
@@ -26,5 +28,3 @@ function makeIgnore(root) {
   // shortcut: a pattern matches one path segment (dist, *.log), not "src/*.js"; enough for a hackathon.
   return rel => rel.split('/').some(seg => res.some(r => r.test(seg)));
 }
-
-module.exports = { safeRel, makeIgnore };

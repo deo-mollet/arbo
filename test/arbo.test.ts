@@ -1,29 +1,32 @@
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const WebSocket = require('../vendor/ws');
-const { host } = require('../src/host');
-const { join } = require('../src/client');
-const { safeRel, makeIgnore } = require('../src/paths');
-const { newCode, channel } = require('../src/secure');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import WebSocket from 'ws';
+import { host } from '../src/host.ts';
+import { join } from '../src/client.ts';
+import { safeRel, makeIgnore } from '../src/paths.ts';
+import { newCode, channel } from '../src/secure.ts';
+import type { Msg } from '../src/protocol.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'arbo-'));
 const quiet = () => {};
-const read = f => fs.existsSync(f) && fs.readFileSync(f, 'utf8');
-async function until(fn, what, ms = 5000) {
+const read = (f: string) => fs.existsSync(f) && fs.readFileSync(f, 'utf8');
+async function until(fn: () => boolean, what: string, ms = 5000) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 50))) if (fn()) return;
   assert.fail(`délai dépassé : ${what}`);
 }
-const closed = ws => new Promise(r => ws.on('close', code => r(code)));
+const closed = (ws: WebSocket) => new Promise<number>(r => ws.on('close', code => r(code)));
+const next = (ws: WebSocket, type: string) =>
+  new Promise<Msg>(r => ws.on('message', raw => { const m = JSON.parse(raw.toString()); if (m.type === type) r(m); }));
 // Opens a local board page's socket the way the browser does (same Origin, token from the URL).
-function openBoard(url, { token = new URL(url).searchParams.get('t'), origin = new URL(url).origin } = {}) {
+function openBoard(url: string, { token = new URL(url).searchParams.get('t'), origin = new URL(url).origin } = {}) {
   const ws = new WebSocket(url.replace('http', 'ws').replace(/\/\?.*/, ''), { origin });
+  const init = next(ws, 'init');
   ws.on('open', () => ws.send(JSON.stringify({ type: 'board', token })));
-  ws.init = new Promise(r => ws.on('message', raw => { const m = JSON.parse(raw); if (m.type === 'init') r(m); }));
-  return ws;
+  return Object.assign(ws, { init });
 }
 
 test('safeRel refuse les chemins qui sortent du dossier', () => {
@@ -45,7 +48,7 @@ test('canal chiffré : illisible sans le code, rejeu et altération détectés',
   assert.ok(!frame.includes('secret-du-projet'));
   assert.deepEqual(hostSide.open(frame), { type: 'put', data: 'secret-du-projet' });
   assert.throws(() => hostSide.open(frame), 'rejeu');
-  const tampered = Buffer.from(client.seal({ a: 1 })); tampered[0] ^= 1;
+  const tampered = Buffer.from(client.seal({ a: 1 })); tampered[0]! ^= 1;
   assert.throws(() => hostSide.open(tampered), 'altération');
   assert.throws(() => channel(newCode(), nh, nc, true).open(client.seal({ a: 1 })), 'mauvais code');
 });
@@ -55,10 +58,10 @@ test('hôte + 2 clients : synchro live, refus, sécurité, tableau', async t => 
   fs.writeFileSync(path.join(a, 'hello.txt'), 'salut');
   fs.writeFileSync(path.join(a, '.env'), 'API_KEY=secret');
   fs.writeFileSync(path.join(b, 'local-only.txt'), 'de bob');
-  const asked = [];
+  const asked: string[] = [];
   const h = await host(a, { port: 0, name: 'Alice', approve: (who, cb) => { asked.push(who.name); cb(who.name !== 'Intrus'); }, log: quiet });
   const addr = `127.0.0.1:${h.port}`;
-  const bobLog = [];
+  const bobLog: string[] = [];
   const bob = join(addr, b, { name: 'Bob', code: h.code, log: l => bobLog.push(l) });
   const chloe = join(addr, c, { name: 'Chloé', code: h.code, log: quiet });
   t.after(() => { bob.close(); chloe.close(); h.close(); });
@@ -79,7 +82,7 @@ test('hôte + 2 clients : synchro live, refus, sécurité, tableau', async t => 
   await until(() => !fs.existsSync(path.join(a, 'src', 'app.js')) && !fs.existsSync(path.join(b, 'src', 'app.js')), 'suppression');
 
   // Refused by the host.
-  const intrusLog = [];
+  const intrusLog: string[] = [];
   await closed(join(addr, tmp(), { name: 'Intrus', code: h.code, log: l => intrusLog.push(l) }));
   assert.ok(asked.includes('Intrus'));
   assert.ok(intrusLog.some(l => l.includes('refusé par l\'hôte')), intrusLog.join(' | '));
@@ -106,15 +109,15 @@ test('hôte + 2 clients : synchro live, refus, sécurité, tableau', async t => 
   assert.deepEqual(init.files.sort(), ['hello.txt', 'local-only.txt']);
 
   // Bob's board is served on his machine and relayed through the encrypted link; drawings reach Alice.
-  const bobUrl = bobLog.join('\n').match(/http:\/\/127\.0\.0\.1:\d+\/\?t=\w+/)[0];
+  const bobUrl = bobLog.join('\n').match(/http:\/\/127\.0\.0\.1:\d+\/\?t=\w+/)![0];
   const bobBoard = openBoard(bobUrl);
   assert.equal((await bobBoard.init).me.name, 'Bob');
-  const drawn = new Promise(r => board.on('message', m => { m = JSON.parse(m); if (m.type === 'draw') r(m); }));
+  const drawn = next(board, 'draw');
   bobBoard.send(JSON.stringify({ type: 'draw', id: 's1', pts: [[1, 2], [3, 4]] }));
   const stroke = await drawn;
   assert.deepEqual(stroke.pts, [[1, 2], [3, 4]]);
   assert.equal(stroke.name, 'Bob');
-  const erased = new Promise(r => board.on('message', m => { m = JSON.parse(m); if (m.type === 'erase') r(m); }));
+  const erased = next(board, 'erase');
   bobBoard.send(JSON.stringify({ type: 'erase', ids: [stroke.id, 'inexistant'] }));
   assert.deepEqual((await erased).ids, [stroke.id]);
   board.close(); bobBoard.close();

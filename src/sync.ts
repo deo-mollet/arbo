@@ -1,30 +1,51 @@
-const fs = require('node:fs');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const { safeRel } = require('./paths');
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { safeRel, type Ignore } from './paths.ts';
+import type { DeleteMsg, FileMsg, Msg, PutMsg } from './protocol.ts';
 
-const sha1 = buf => crypto.createHash('sha1').update(buf).digest('hex');
+const sha1 = (buf: Buffer) => crypto.createHash('sha1').update(buf).digest('hex');
 
-// Watches one folder and applies remote changes to it. Shared by host and client.
-function createSync(root, { ignore, maxSize, onChange, log = console.log }) {
+export interface SyncOptions {
+  ignore: Ignore;
+  maxSize: number;
+  onChange: (msg: FileMsg) => void;
+  log?: (line: string) => void;
+}
+
+export interface Sync {
+  /** Reads the whole folder; returns { path: hash }. */
+  scan(): Record<string, string>;
+  manifest(): Record<string, string>;
+  has(rel: string): boolean;
+  read(p: unknown): PutMsg | null;
+  start(): void;
+  stop(): void;
+  /** Writes a file received from the network; returns the clean message, or null if refused or unchanged. */
+  applyPut(msg: Msg): PutMsg | null;
+  applyDelete(msg: Msg): DeleteMsg | null;
+}
+
+/** Watches one folder and applies remote changes to it. Shared by host and client. */
+export function createSync(root: string, { ignore, maxSize, onChange, log = console.log }: SyncOptions): Sync {
   const realRoot = fs.realpathSync(root);
-  const known = new Map(); // rel path -> hash we last saw or wrote (stops our own writes echoing back)
-  const timers = new Map();
-  let watcher;
+  const known = new Map<string, string>(); // rel path -> hash we last saw or wrote (stops our own writes echoing back)
+  const timers = new Map<string, NodeJS.Timeout>();
+  let watcher: fs.FSWatcher | undefined;
 
-  const abs = rel => path.join(root, ...rel.split('/'));
-  const forget = rel => [...known.keys()].filter(k => k === rel || k.startsWith(rel + '/')).forEach(k => known.delete(k));
+  const abs = (rel: string) => path.join(root, ...rel.split('/'));
+  const under = (rel: string) => [...known.keys()].filter(k => k === rel || k.startsWith(rel + '/'));
 
   // Blocks writes through a symlinked folder that points outside the shared root.
-  function inside(file) {
+  function inside(file: string): boolean {
     let d = path.dirname(file);
     while (!fs.existsSync(d)) d = path.dirname(d);
     const r = fs.realpathSync(d);
     return r === realRoot || r.startsWith(realRoot + path.sep);
   }
 
-  function walk(dirRel, out = []) {
-    let entries;
+  function walk(dirRel: string, out: string[] = []): string[] {
+    let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dirRel ? abs(dirRel) : root, { withFileTypes: true }); } catch { return out; }
     for (const e of entries) {
       const rel = dirRel ? `${dirRel}/${e.name}` : e.name;
@@ -35,7 +56,7 @@ function createSync(root, { ignore, maxSize, onChange, log = console.log }) {
     return out;
   }
 
-  function readFile(rel) {
+  function readFile(rel: string): PutMsg | null {
     try {
       const file = abs(rel);
       const st = fs.lstatSync(file); // lstat: never follow a symlink out of the folder
@@ -46,12 +67,13 @@ function createSync(root, { ignore, maxSize, onChange, log = console.log }) {
     } catch { return null; }
   }
 
-  function check(rel) {
-    let st;
+  function check(rel: string): void {
+    let st: fs.Stats | undefined;
     try { st = fs.statSync(abs(rel)); } catch {}
     if (!st) {
-      if (![...known.keys()].some(k => k === rel || k.startsWith(rel + '/'))) return;
-      forget(rel);
+      const gone = under(rel);
+      if (!gone.length) return;
+      gone.forEach(k => known.delete(k));
       return onChange({ type: 'delete', path: rel });
     }
     if (st.isDirectory()) return walk(rel).forEach(check); // a folder moved in: send its files
@@ -100,21 +122,23 @@ function createSync(root, { ignore, maxSize, onChange, log = console.log }) {
         } catch (err) {
           // Windows refuses to replace a file an editor or antivirus holds open for a moment: write in place.
           fs.rmSync(tmp, { force: true });
-          if (!['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err;
+          if (!['EPERM', 'EBUSY', 'EACCES'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
           fs.writeFileSync(file, data);
         }
-      } catch (err) { log(`! écriture de ${rel} impossible : ${err.message}`); known.delete(rel); return null; }
+      } catch (err) {
+        log(`! écriture de ${rel} impossible : ${(err as Error).message}`);
+        known.delete(rel);
+        return null;
+      }
       return { type: 'put', path: rel, hash, data: msg.data };
     },
 
     applyDelete(msg) {
       const rel = safeRel(msg.path);
       if (!rel || ignore(rel) || !inside(abs(rel))) return null;
-      forget(rel);
+      under(rel).forEach(k => known.delete(k));
       fs.rmSync(abs(rel), { recursive: true, force: true });
       return { type: 'delete', path: rel };
     },
   };
 }
-
-module.exports = { createSync };

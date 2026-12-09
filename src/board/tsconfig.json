@@ -1,0 +1,7 @@
+{
+  // The board runs in the browser: DOM types, no Node.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "lib": ["es2023", "dom", "dom.iterable"], "types": [], "module": "esnext", "moduleResolution": "bundler" },
+  "include": ["."],
+  "exclude": []
+}

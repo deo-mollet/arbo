@@ -1,6 +1,6 @@
 {
   "name": "arbo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Partage une arborescence de fichiers en live entre plusieurs ordinateurs, avec un tableau croquis partagé",
   "keywords": [
     "sync",
@@ -21,20 +21,28 @@
     "url": "git+https://github.com/deo-mollet/arbo.git"
   },
   "license": "MIT",
+  "type": "module",
   "bin": {
-    "arbo": "bin/arbo.js"
+    "arbo": "arbo.js"
   },
   "files": [
-    "bin",
-    "src",
-    "public",
-    "vendor",
-    "arbo.cmd"
+    "arbo.js",
+    "public"
   ],
   "scripts": {
-    "test": "node --test test/sync.test.js"
+    "build": "node scripts/build.ts",
+    "typecheck": "tsc -p . && tsc -p src/board",
+    "test": "node --test test/*.test.ts",
+    "check": "npm run typecheck && npm test && npm run build"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "ws": "^8.23.1"
   }
 }
