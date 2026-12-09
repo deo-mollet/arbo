@@ -21,6 +21,11 @@ if ! ok; then
   echo "Node.js 22 ou plus récent est introuvable : installation de Node.js $v dans /usr/local…"
   SUDO=sudo; [ "$(id -u)" = 0 ] && SUDO=
   $SUDO mkdir -p /usr/local
+  if [ "$os" = linux ]; then # recent Node.js needs libatomic, missing from minimal distributions
+    if command -v apt-get >/dev/null 2>&1; then $SUDO apt-get install -y -qq libatomic1 >/dev/null 2>&1 || true
+    elif command -v dnf >/dev/null 2>&1; then $SUDO dnf install -y -q libatomic >/dev/null 2>&1 || true
+    fi
+  fi
   fetch "https://nodejs.org/dist/$v/$pkg.tar.gz" | $SUDO tar -xzf - -C /usr/local --strip-components=1 "$pkg/bin" "$pkg/include" "$pkg/lib" "$pkg/share"
   PATH="/usr/local/bin:$PATH"
   ok || { echo "L'installation de Node.js a échoué. Installe-le depuis https://nodejs.org puis relance."; exit 1; }
