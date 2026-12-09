@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Arbo — tableau croquis</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; overflow: hidden; font: 14px/1.4 system-ui, sans-serif; color: #1d1d1f; background: #f7f6f2; }
+  main { position: relative; flex: 1; background-image: radial-gradient(#d9d6cc 1px, transparent 1px); background-size: 24px 24px; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+  .cursor { position: absolute; pointer-events: none; padding: 1px 7px; border-radius: 9px; color: #fff; font-size: 12px; white-space: nowrap; transform: translate(10px, 10px); transition: left .08s linear, top .08s linear; }
+  .cursor::before { content: ''; position: absolute; left: -10px; top: -10px; width: 8px; height: 8px; border-radius: 50%; background: inherit; }
+  #toolbar { position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; align-items: center; }
+  #status { padding: 6px 10px; border-radius: 6px; background: #fff; border: 1px solid #ddd; }
+  button { font: inherit; padding: 6px 10px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { background: #f0f0f0; }
+  button:focus-visible { outline: 2px solid #457b9d; outline-offset: 2px; }
+  aside { width: 300px; display: flex; flex-direction: column; background: #fff; border-left: 1px solid #e2e0d8; }
+  section { padding: 12px 14px; border-bottom: 1px solid #eee; }
+  h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #6b6b6b; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  #files { flex: 1; overflow: auto; }
+  #tree { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #tree div { padding: 0 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tree .dir { color: #6b6b6b; }
+  #tree .who { font-family: system-ui, sans-serif; font-size: 11px; font-weight: 600; margin-left: 6px; }
+  #log { max-height: 32vh; overflow: auto; font-size: 13px; }
+  #log .row { align-items: baseline; }
+  #log time { color: #888; font-size: 11px; flex: none; }
+  .empty { color: #888; }
+</style>
+</head>
+<body>
+<main>
+  <canvas aria-label="Tableau croquis partagé : dessinez avec la souris ou le doigt"></canvas>
+  <div id="toolbar">
+    <span id="status">Connexion…</span>
+    <button id="clear" type="button">Tout effacer (pour tous)</button>
+  </div>
+</main>
+<aside>
+  <section><h2>Connectés</h2><div id="users"></div></section>
+  <section id="files"><h2>Fichiers partagés</h2><div id="tree"></div></section>
+  <section><h2>Activité en direct</h2><div id="log"><div class="empty">Rien pour l'instant.</div></div></section>
+</aside>
+<script>
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+const strokes = new Map();  // id -> { color, pts }
+const files = new Set();
+const touched = new Map();  // path -> { user, color, at }
+const cursors = new Map();  // name -> div
+let me = null;
+
+const ws = new WebSocket(`ws://${location.host}`);
+const send = msg => ws.readyState === 1 && ws.send(JSON.stringify(msg));
+ws.onopen = () => send({ type: 'board', token: new URLSearchParams(location.search).get('t') });
+ws.onclose = () => { $('#status').textContent = me ? 'Déconnecté de l\'hôte' : 'Accès refusé (lien invalide ou session terminée)'; };
+
+ws.onmessage = e => {
+  const msg = JSON.parse(e.data);
+  if (msg.type === 'init') {
+    me = msg.me;
+    $('#status').textContent = `Tu dessines en tant que ${me.name}`;
+    $('#status').style.borderColor = me.color;
+    strokes.clear();
+    for (const s of msg.strokes) strokes.set(s.id, { color: s.color, pts: s.pts });
+    msg.files.forEach(f => files.add(f));
+    resize(); renderTree();
+  } else if (msg.type === 'draw') addPts(msg.id, msg.color, msg.pts);
+  else if (msg.type === 'clear') { strokes.clear(); redraw(); }
+  else if (msg.type === 'cursor') moveCursor(msg);
+  else if (msg.type === 'presence') renderUsers(msg.users);
+  else if (msg.type === 'activity') onActivity(msg);
+};
+
+// --- Drawing ---
+function resize() {
+  const r = canvas.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  canvas.width = r.width * dpr; canvas.height = r.height * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  redraw();
+}
+function line(color, pts, from) {
+  if (pts.length < 2) return;
+  ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(...pts[from - 1]);
+  for (let i = from; i < pts.length; i++) ctx.lineTo(...pts[i]);
+  ctx.stroke();
+}
+function redraw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const s of strokes.values()) line(s.color, s.pts, 1);
+}
+function addPts(id, color, pts) {
+  let s = strokes.get(id);
+  if (!s) strokes.set(id, s = { color, pts: [] });
+  const from = Math.max(s.pts.length, 1);
+  s.pts.push(...pts);
+  line(s.color, s.pts, from);
+}
+addEventListener('resize', resize);
+
+let current = null, pending = [], lastCursor = 0;
+const pos = e => { const r = canvas.getBoundingClientRect(); return [Math.round(e.clientX - r.left), Math.round(e.clientY - r.top)]; };
+function flush() { if (current && pending.length) send({ type: 'draw', id: current, pts: pending }); pending = []; }
+function addPoint(e) {
+  const p = pos(e);
+  addPts('moi:' + current, me.color, [p]);
+  pending.push(p);
+  if (pending.length === 1) requestAnimationFrame(flush); // batch points per frame
+}
+canvas.onpointerdown = e => {
+  if (!me) return;
+  canvas.setPointerCapture(e.pointerId);
+  current = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  addPoint(e);
+};
+canvas.onpointermove = e => {
+  if (!me) return;
+  if (current) addPoint(e);
+  if (Date.now() - lastCursor > 40) { lastCursor = Date.now(); const [x, y] = pos(e); send({ type: 'cursor', x, y }); }
+};
+canvas.onpointerup = canvas.onpointercancel = () => { flush(); current = null; };
+$('#clear').onclick = () => send({ type: 'clear' });
+
+function moveCursor({ name, color, x, y, gone }) {
+  let c = cursors.get(name);
+  if (gone) { c?.remove(); cursors.delete(name); return; }
+  if (!c) { c = el('div', 'cursor', name); c.style.background = color; $('main').append(c); cursors.set(name, c); }
+  c.style.left = x + 'px'; c.style.top = y + 'px';
+}
+
+// --- Users, file tree, activity ---
+function renderUsers(users) {
+  const box = $('#users'); box.replaceChildren();
+  for (const u of users) {
+    const row = el('div', 'row'); const dot = el('span', 'dot'); dot.style.background = u.color;
+    row.append(dot, el('span', null, u.name + (me && u.name === me.name ? ' (toi)' : '')));
+    box.append(row);
+  }
+  const names = new Set(users.map(u => u.name));
+  for (const n of cursors.keys()) if (!names.has(n)) moveCursor({ name: n, gone: true });
+}
+
+function renderTree() {
+  const box = $('#tree'); box.replaceChildren();
+  if (!files.size) box.append(el('div', 'empty', 'Dossier vide.'));
+  let prev = [];
+  for (const p of [...files].sort()) {
+    const segs = p.split('/');
+    let i = 0;
+    while (i < segs.length - 1 && segs[i] === prev[i]) i++; // only print folders not printed yet
+    for (; i < segs.length; i++) {
+      const leaf = i === segs.length - 1;
+      const row = el('div', leaf ? null : 'dir', leaf ? segs[i] : segs[i] + '/');
+      row.style.paddingLeft = 6 + i * 14 + 'px';
+      const t = leaf && touched.get(p);
+      if (t && Date.now() - t.at < 5000) {
+        row.style.background = t.color + '26';
+        const who = el('span', 'who', '✎ ' + t.user); who.style.color = t.color; row.append(who);
+      }
+      box.append(row);
+    }
+    prev = segs;
+  }
+}
+
+function onActivity({ user, color, op, path }) {
+  let verb = 'a supprimé';
+  if (op === 'put') { verb = files.has(path) ? 'a modifié' : 'a ajouté'; files.add(path); }
+  else for (const f of [...files]) if (f === path || f.startsWith(path + '/')) files.delete(f);
+  if (op === 'put') touched.set(path, { user, color, at: Date.now() });
+  renderTree();
+  setTimeout(renderTree, 5100); // fade the highlight
+
+  const log = $('#log'); log.querySelector('.empty')?.remove();
+  const row = el('div', 'row'); const dot = el('span', 'dot'); dot.style.background = color;
+  row.append(el('time', null, new Date().toLocaleTimeString('fr-FR')), dot, el('span', null, `${user} ${verb} ${path}`));
+  log.prepend(row);
+  while (log.children.length > 50) log.lastChild.remove();
+}
+</script>
+</body>
+</html>
