@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/deo-mollet/arbo/actions/workflows/test.yml"><img src="https://github.com/deo-mollet/arbo/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
-  <img src="https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=node.js&logoColor=white" alt="Node.js 20 ou plus">
+  <img src="https://img.shields.io/badge/node-%E2%89%A5%2022-339933?logo=node.js&logoColor=white" alt="Node.js 22 ou plus">
   <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-supporté-555" alt="Windows, macOS et Linux">
   <img src="https://img.shields.io/badge/installation-aucune-2457C5" alt="Aucune installation">
   <img src="https://img.shields.io/badge/chiffrement-AES--256--GCM-1E7F4F" alt="Chiffrement AES-256-GCM">
@@ -43,22 +43,20 @@ Alice héberge le projet sur son Mac et code dans WebStorm. Bob l'a dans `D:\hac
 - **Tableau croquis partagé** : schémas à plusieurs, curseurs des autres, et qui modifie quel fichier, en direct.
 - **Rien ne se perd** : rejoindre avec un dossier déjà rempli envoie tes fichiers à l'équipe au lieu de les supprimer.
 - **Tes secrets restent chez toi** : `.env`, clés SSH et certificats ne sont jamais partagés.
-- **Rien à installer** : Node.js suffit, sur Windows, macOS et Linux. Pas de `npm install` (la seule bibliothèque utilisée, [`ws`](https://github.com/websockets/ws), est incluse dans `vendor/`).
+- **Une seule commande, partout** : `node arbo.js`, la même sur Windows, macOS et Linux. Node.js suffit : pas de `npm install`.
+- **Écrit en TypeScript**, livré en un seul fichier `arbo.js` prêt à lancer.
 
 ## Démarrage rapide
 
-Il faut seulement [Node.js](https://nodejs.org) 20 ou plus récent (version « LTS »). Sur Windows : `winget install OpenJS.NodeJS.LTS`, puis ferme et rouvre le terminal.
+Il faut seulement [Node.js](https://nodejs.org) 22 ou plus récent (version « LTS »). Sur Windows : `winget install OpenJS.NodeJS.LTS`, puis ferme et rouvre le terminal.
 
-Récupère Arbo avec `git clone https://github.com/deo-mollet/arbo.git`, ou télécharge le [ZIP](https://github.com/deo-mollet/arbo/archive/refs/heads/main.zip) et décompresse-le. **Aucune installation** : pas de `npm install`.
+Récupère Arbo avec `git clone https://github.com/deo-mollet/arbo.git`, ou télécharge le [ZIP](https://github.com/deo-mollet/arbo/archive/refs/heads/main.zip) et décompresse-le. Ouvre un terminal **dans le dossier `arbo`** (sous Windows : clic droit dans le dossier, « Ouvrir dans le Terminal »), puis lance :
 
-### Le plus simple : laisse Arbo te guider
+```bash
+node arbo.js
+```
 
-| Système | Lance Arbo |
-|---------|------------|
-| **Windows** | **Double-clique sur `arbo.cmd`** dans le dossier `arbo` |
-| **macOS / Linux** | `node bin/arbo.js` dans un terminal ouvert dans le dossier `arbo` |
-
-Arbo pose ensuite les questions une à une :
+C'est **la seule commande à connaître**, identique sur Windows (PowerShell ou cmd), macOS et Linux. Arbo pose ensuite les questions une à une :
 
 ```
 ● Arbo : partage un dossier en direct avec ton équipe
@@ -67,7 +65,7 @@ Arbo pose ensuite les questions une à une :
   2  Rejoindre : on m'a envoyé une invitation
 
 Ton choix (1 ou 2) : 2
-Colle l'invitation reçue (la ligne qui commence par « arbo join ») : arbo join 192.168.1.20:4242 projet --name <nom> --code ZtQVG_…
+Colle l'invitation reçue (la ligne qui commence par « node arbo.js join ») : node arbo.js join 192.168.1.20:4242 projet --name <nom> --code ZtQVG_…
 Ton nom : [bob] Bob
 Où mettre le dossier partagé ? [C:\Users\bob\Arbo\projet]
 ```
@@ -75,26 +73,21 @@ Où mettre le dossier partagé ? [C:\Users\bob\Arbo\projet]
 - **Héberger** : choisis `1` et glisse ton dossier dans la fenêtre. Arbo affiche une **invitation** : envoie-la à ton équipe en message privé.
 - **Rejoindre** : choisis `2` et colle l'invitation. Appuie sur Entrée pour garder les réponses proposées entre crochets.
 
-Si Node.js manque, `arbo.cmd` le dit et ouvre la page de téléchargement.
+### Sans questions
 
-### En ligne de commande
-
-Les mêmes actions existent en une seule commande. Dans les exemples ci-dessous, remplace `arbo` par `arbo.cmd` sur Windows ou `node bin/arbo.js` sur macOS/Linux.
-
-> [!TIP]
-> Pour taper simplement `arbo` depuis n'importe quel dossier, lance `npm link` une fois dans le dossier `arbo`.
+L'invitation est elle-même une commande complète : on peut aussi la coller directement dans le terminal, en remplaçant `<nom>`.
 
 **1. Une personne héberge le dossier :**
 
 ```bash
-arbo host ~/hackathon/projet --name Alice
+node arbo.js host ~/hackathon/projet --name Alice
 ```
 
 ```
 ● Arbo partage projet /Users/alice/hackathon/projet
 
-  Envoie cette commande à ton équipe, en message privé :
-    arbo join 192.168.1.20:4242 projet --name <nom> --code ZtQVG_LB0fcrP985Z5vy9g
+  Invitation à envoyer à ton équipe, en message privé :
+    node arbo.js join 192.168.1.20:4242 projet --name <nom> --code ZtQVG_LB0fcrP985Z5vy9g
 
   Tableau croquis : http://127.0.0.1:56239/?t=a1d5…  (tape « tableau » pour l'ouvrir)
 ```
@@ -102,7 +95,7 @@ arbo host ~/hackathon/projet --name Alice
 **2. Les autres rejoignent avec cette commande**, en mettant leur nom et le dossier de leur choix :
 
 ```bash
-arbo join 192.168.1.20:4242 ~/code/projet --name Bob --code ZtQVG_LB0fcrP985Z5vy9g
+node arbo.js join 192.168.1.20:4242 ~/code/projet --name Bob --code ZtQVG_LB0fcrP985Z5vy9g
 ```
 
 **3. L'hôte accepte :**
@@ -112,7 +105,7 @@ arbo join 192.168.1.20:4242 ~/code/projet --name Bob --code ZtQVG_LB0fcrP985Z5vy
 + Bob a rejoint
 ```
 
-Le dossier de Bob se remplit. Chacun ouvre son dossier dans son éditeur et travaille normalement. **Garde le terminal `arbo` ouvert** pendant la session.
+Le dossier de Bob se remplit. Chacun ouvre son dossier dans son éditeur et travaille normalement. **Garde le terminal d'Arbo ouvert** pendant la session.
 
 ## Utilisation
 
@@ -120,9 +113,9 @@ Le dossier de Bob se remplit. Chacun ouvre son dossier dans son éditeur et trav
 
 | Commande | Description |
 |----------|-------------|
-| `arbo` | Mode guidé : Arbo pose les questions une à une |
-| `arbo host <dossier>` | Partage un dossier (il est créé s'il n'existe pas) |
-| `arbo join <ip:port> <dossier> --name <nom> --code <code>` | Rejoint une session dans un dossier local |
+| `node arbo.js` | Mode guidé : Arbo pose les questions une à une |
+| `node arbo.js host <dossier>` | Partage un dossier (il est créé s'il n'existe pas) |
+| `node arbo.js join <ip:port> <dossier> --name <nom> --code <code>` | Rejoint une session dans un dossier local |
 
 | Option | Par défaut | Description |
 |--------|------------|-------------|
@@ -201,7 +194,7 @@ Les détails (poignée de main, dérivation des clés) sont dans [docs/protocole
 <details>
 <summary><b>« Connexion impossible : personne n'écoute à cette adresse »</b></summary>
 
-Vérifie l'IP et le port affichés par l'hôte, et que `arbo host` tourne toujours. La première fois, macOS ou Windows demande si Node.js peut accepter les connexions entrantes : l'hôte doit répondre **Autoriser** (sur Windows, cocher « Réseaux privés »).
+Vérifie l'IP et le port affichés par l'hôte, et que l'hôte a toujours Arbo ouvert. La première fois, macOS ou Windows demande si Node.js peut accepter les connexions entrantes : l'hôte doit répondre **Autoriser** (sur Windows, cocher « Réseaux privés »).
 </details>
 
 <details>
@@ -216,21 +209,19 @@ Beaucoup de réseaux publics isolent les appareils entre eux. Deux solutions :
 <details>
 <summary><b>« Le port 4242 est déjà utilisé »</b></summary>
 
-Lance l'hôte sur un autre port, par exemple `arbo host ./projet --port 5000`, et les autres rejoignent avec `:5000`.
+Lance l'hôte sur un autre port, par exemple `node arbo.js host ./projet --port 5000`, et les autres rejoignent avec `:5000`.
 </details>
 
 <details>
-<summary><b>Windows : « .\arbo.cmd n'est pas reconnu »</b></summary>
+<summary><b>« Cannot find module …arbo.js »</b></summary>
 
-- Le terminal n'est pas ouvert dans le bon dossier. Avec le ZIP, le dossier s'appelle souvent `arbo-main`, parfois un dans l'autre : ouvre celui qui contient `arbo.cmd`. Le plus simple reste de **double-cliquer sur `arbo.cmd`** dans l'Explorateur.
-- Ta copie date d'avant l'ajout de `arbo.cmd` : lance `git pull`, ou retélécharge le ZIP.
-- PowerShell bloque `npm` et le raccourci de `npm link` (« l'exécution de scripts est désactivée ») : Arbo n'en a pas besoin, utilise `arbo.cmd`.
+Le terminal n'est pas ouvert dans le bon dossier. Avec le ZIP, le dossier s'appelle souvent `arbo-main`, parfois un dans l'autre : ouvre celui qui contient `arbo.js`. Si ta copie est ancienne, lance `git pull` ou retélécharge le ZIP.
 </details>
 
 <details>
 <summary><b>Windows : « node n'est pas reconnu »</b></summary>
 
-Node.js n'est pas installé, ou le terminal a été ouvert avant l'installation. Installe-le (`winget install OpenJS.NodeJS.LTS` ou [nodejs.org](https://nodejs.org)), puis **ferme et rouvre** le terminal. Vérifie avec `node --version` : il faut 20 ou plus.
+Node.js n'est pas installé, ou le terminal a été ouvert avant l'installation. Installe-le (`winget install OpenJS.NodeJS.LTS` ou [nodejs.org](https://nodejs.org)), puis **ferme et rouvre** le terminal. Vérifie avec `node --version` : il faut 22 ou plus.
 </details>
 
 <details>
@@ -249,27 +240,34 @@ La dernière sauvegarde gagne. Arbo synchronise des fichiers, pas des frappes : 
 
 ## Développement
 
+Le code est en TypeScript, dans `src/`. Node l'exécute directement (sans compilation) pour les tests, et esbuild l'assemble en un seul fichier `arbo.js`, commité pour que les utilisateurs n'aient rien à installer.
+
 ```bash
-npm test
+npm install         # TypeScript, esbuild et ws, pour développer seulement
+npm run typecheck   # vérifie les types (Node et navigateur)
+npm test            # tests sur les sources .ts
+npm run build       # régénère arbo.js et public/board.js : à commiter avec tes changements
 ```
 
-Les tests lancent un hôte et deux clients dans des dossiers temporaires, puis vérifient la synchro, les refus, le chiffrement (rejeu, altération, mauvais code), les secrets et le tableau. L'intégration continue les exécute sur Linux, macOS et Windows, avec Node 20 et 22, sans `npm install`, et vérifie que `arbo.cmd` fonctionne même quand PowerShell bloque les scripts.
+Les tests lancent un hôte et deux clients dans des dossiers temporaires, puis vérifient la synchro, les refus, le chiffrement (rejeu, altération, mauvais code), les secrets et le tableau. L'intégration continue les exécute sur Linux, macOS et Windows avec Node 22 et 24, vérifie que `node arbo.js` marche sans `npm install` (même quand PowerShell bloque les scripts), et que `arbo.js` est bien à jour avec `src/`.
 
 ```
 arbo/
-├── bin/arbo.js          Interface en ligne de commande
+├── arbo.js              Arbo prêt à lancer (généré par npm run build)
 ├── src/
-│   ├── host.js          Serveur, acceptation, rediffusion, tableau
-│   ├── client.js        Connexion, synchro initiale, relais du tableau
-│   ├── sync.js          Surveillance du dossier, écriture atomique
-│   ├── secure.js        Code de session et chiffrement
-│   ├── board-server.js  Page du tableau, servie en local
-│   ├── paths.js         Validation des chemins, fichiers ignorés
-│   └── term.js          Couleurs et questions du terminal
-├── public/board.html    Tableau croquis (une seule page, sans dépendance)
-├── vendor/ws/           Bibliothèque WebSocket ws 8.23.1 (MIT), incluse pour éviter npm
-├── arbo.cmd             Lanceur Windows (double-clic)
-└── test/                Tests (node:test)
+│   ├── cli.ts           Commandes et mode guidé
+│   ├── host.ts          Serveur, acceptation, rediffusion, tableau
+│   ├── client.ts        Connexion, synchro initiale, relais du tableau
+│   ├── sync.ts          Surveillance du dossier, écriture atomique
+│   ├── secure.ts        Code de session et chiffrement
+│   ├── protocol.ts      Types des messages échangés
+│   ├── board-server.ts  Page du tableau, servie en local
+│   ├── paths.ts         Validation des chemins, fichiers ignorés
+│   ├── term.ts          Couleurs et questions du terminal
+│   └── board/main.ts    Script du tableau (navigateur)
+├── public/              board.html, et board.js généré depuis src/board
+├── scripts/build.ts     Assemblage avec esbuild
+└── test/arbo.test.ts    Tests (node:test)
 ```
 
 Les contributions sont bienvenues : ouvre une [issue](https://github.com/deo-mollet/arbo/issues) pour discuter d'une idée, ou une pull request avec un test.

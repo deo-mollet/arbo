@@ -10,32 +10,26 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: [20, 22]
+        node: [22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      # No npm install on purpose: Arbo must run straight from a clone or the ZIP.
-      - run: node --test test/sync.test.js
-      - run: node bin/arbo.js --help
-      - name: Windows launcher (cmd)
-        if: runner.os == 'Windows'
-        shell: cmd
-        run: arbo.cmd --help
-      - name: Windows launcher (PowerShell, scripts blocked)
+      # First, as a user would: straight from the clone, before any npm install.
+      - run: node arbo.js --help
+      - name: node arbo.js works when PowerShell blocks scripts
         if: runner.os == 'Windows'
         shell: powershell
         run: |
           Set-ExecutionPolicy -Scope Process -ExecutionPolicy Restricted -Force
-          .\arbo.cmd --help
+          node arbo.js --help
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Windows launcher without Node.js
-        if: runner.os == 'Windows'
-        shell: cmd
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: arbo.js and public/board.js match src/
         run: |
-          set "PATH=C:\Windows\System32"
-          call arbo.cmd < nul > out.txt 2>&1
-          type out.txt
-          findstr /c:"Node.js n'est pas installe" out.txt
+          npm run build
+          git diff --exit-code arbo.js public/board.js

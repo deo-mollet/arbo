@@ -41,7 +41,7 @@ sequenceDiagram
 - Code de session : 128 bits aléatoires (`crypto.randomBytes(16)`), nouveau à chaque lancement de l'hôte.
 - Clés : `HKDF-SHA256(code, nonceClient ‖ nonceHôte, "arbo v1")`, 64 octets coupés en une clé client→hôte et une clé hôte→client.
 - Messages : JSON chiffré en AES-256-GCM, envoyé en trame binaire. L'IV est un compteur propre à chaque sens. Un message rejoué, réordonné ou modifié ne se déchiffre pas, et la connexion est coupée.
-- Code source : [`src/secure.js`](../src/secure.js).
+- Code source : [`src/secure.ts`](../src/secure.ts).
 
 ## Synchro en direct
 
@@ -74,7 +74,7 @@ Quand l'hôte reçoit un `put` ou un `delete`, il l'applique sur son disque puis
 
 ## Tableau croquis
 
-Chaque `arbo` sert la page du tableau sur `127.0.0.1` uniquement ([`src/board-server.js`](../src/board-server.js)), avec un jeton aléatoire et une vérification de l'`Origin`. Le client relaie les messages de la page vers l'hôte dans `board { msg }`, à l'intérieur du canal chiffré ; `open` et `close` signalent l'ouverture et la fermeture d'un onglet.
+Chaque Arbo sert la page du tableau sur `127.0.0.1` uniquement ([`src/board-server.ts`](../src/board-server.ts)), avec un jeton aléatoire et une vérification de l'`Origin`. Le client relaie les messages de la page vers l'hôte dans `board { msg }`, à l'intérieur du canal chiffré ; `open` et `close` signalent l'ouverture et la fermeture d'un onglet.
 
 | Message                                     | Sens          | Rôle                                        |
 |---------------------------------------------|---------------|---------------------------------------------|
