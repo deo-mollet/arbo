@@ -1,0 +1,18 @@
+{
+  "name": "arbo",
+  "version": "0.1.0",
+  "description": "Partage une arborescence de fichiers en live entre plusieurs ordinateurs, avec un tableau croquis partagé",
+  "bin": {
+    "arbo": "bin/arbo.js"
+  },
+  "scripts": {
+    "test": "node --test test/sync.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.23.1"
+  }
+}
