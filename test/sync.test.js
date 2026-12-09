@@ -111,6 +111,11 @@ test('hôte + 2 clients : synchro live, refus, sécurité, tableau', async t => 
   assert.equal((await bobBoard.init).me.name, 'Bob');
   const drawn = new Promise(r => board.on('message', m => { m = JSON.parse(m); if (m.type === 'draw') r(m); }));
   bobBoard.send(JSON.stringify({ type: 'draw', id: 's1', pts: [[1, 2], [3, 4]] }));
-  assert.deepEqual((await drawn).pts, [[1, 2], [3, 4]]);
+  const stroke = await drawn;
+  assert.deepEqual(stroke.pts, [[1, 2], [3, 4]]);
+  assert.equal(stroke.name, 'Bob');
+  const erased = new Promise(r => board.on('message', m => { m = JSON.parse(m); if (m.type === 'erase') r(m); }));
+  bobBoard.send(JSON.stringify({ type: 'erase', ids: [stroke.id, 'inexistant'] }));
+  assert.deepEqual((await erased).ids, [stroke.id]);
   board.close(); bobBoard.close();
 });
