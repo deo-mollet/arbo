@@ -27,12 +27,12 @@ function host(root, { port = 4242, name = 'hôte', maxSize = 10 * 1024 * 1024, a
   const toBoards = (msg, except) => { for (const [key, b] of boards) if (key !== except) b.send(msg); };
   const users = () => [name, ...[...peers].map(p => p.name)];
   const presence = () => {
-    const msg = { type: 'presence', users: users().map(n => ({ name: n, color: colorOf(n) })) };
+    const msg = { type: 'presence', users: users().map(n => ({ name: n, color: colorOf(n), host: n === name })) };
     toPeers(msg); toBoards(msg);
   };
   const activity = (user, msg) => toBoards({ type: 'activity', user, color: colorOf(user), op: msg.type, path: msg.path });
 
-  const sync = createSync(root, { ignore: makeIgnore(root), maxSize, log, onChange: msg => { toPeers(msg); activity(name, msg); } });
+  const sync = createSync(root, { ignore: makeIgnore(root), maxSize, log, onChange: msg => { toPeers({ ...msg, by: name }); activity(name, msg); } });
   sync.scan();
   sync.start();
 
@@ -74,6 +74,7 @@ function host(root, { port = 4242, name = 'hôte', maxSize = 10 * 1024 * 1024, a
     conn.name = who;
     if (banned.has(who)) return reject('banni par l\'hôte');
     if (users().includes(who)) return reject('nom déjà utilisé');
+    seal(conn, { type: 'pending', host: name }); // the code was right: tell them they are waiting for a human
     approve({ name: who, ip: conn.ip }, ok => {
       if (conn.ws.readyState !== 1) return log(`(${who} est parti avant la réponse)`);
       if (!ok) return reject('refusé par l\'hôte');
@@ -95,16 +96,18 @@ function host(root, { port = 4242, name = 'hôte', maxSize = 10 * 1024 * 1024, a
       return;
     }
     if (msg.type === 'get') { const f = sync.read(msg.path); if (f) seal(conn, f); return; }
+    const existed = typeof msg.path === 'string' && sync.has(msg.path);
     const applied = msg.type === 'put' ? sync.applyPut(msg) : msg.type === 'delete' ? sync.applyDelete(msg) : null;
     if (!applied) return;
-    toPeers(applied, conn);
+    toPeers({ ...applied, by: conn.name }, conn);
     activity(conn.name, applied);
+    log(`  ${conn.name} ${applied.type === 'delete' ? 'a supprimé' : existed ? 'a modifié' : 'a ajouté'} ${applied.path}`);
   }
 
   function openBoard(key, who, send) {
     boards.set(key, { name: who, send });
     send({
-      type: 'init', me: { name: who, color: colorOf(who) }, files: Object.keys(sync.manifest()),
+      type: 'init', me: { name: who, color: colorOf(who) }, folder: path.basename(root), files: Object.keys(sync.manifest()),
       strokes: [...strokes].map(([id, s]) => ({ id, ...s })),
     });
     presence();
@@ -124,14 +127,18 @@ function host(root, { port = 4242, name = 'hôte', maxSize = 10 * 1024 * 1024, a
       let s = strokes.get(id);
       if (!s) {
         if (strokes.size >= 5000) return;
-        strokes.set(id, s = { color: colorOf(who), pts: [] });
+        const w = Number.isFinite(msg.w) ? Math.min(Math.max(msg.w, 1), 24) : 4;
+        strokes.set(id, s = { color: colorOf(who), w, pts: [] });
       }
       if (s.pts.length > 20000) return;
       s.pts.push(...pts);
-      toBoards({ type: 'draw', id, color: s.color, pts }, key);
+      toBoards({ type: 'draw', id, name: who, color: s.color, w: s.w, pts }, key);
+    } else if (msg?.type === 'erase' && Array.isArray(msg.ids)) {
+      const ids = msg.ids.slice(0, 500).filter(id => typeof id === 'string' && strokes.delete(id));
+      if (ids.length) toBoards({ type: 'erase', ids }, key);
     } else if (msg?.type === 'clear') {
       strokes.clear();
-      toBoards({ type: 'clear' });
+      toBoards({ type: 'clear', name: who });
     } else if (msg?.type === 'cursor' && Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
       toBoards({ type: 'cursor', name: who, color: colorOf(who), x: msg.x, y: msg.y }, key);
     }

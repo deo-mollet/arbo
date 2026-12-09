@@ -68,6 +68,7 @@ function createSync(root, { ignore, maxSize, onChange, log = console.log }) {
       return Object.fromEntries(known);
     },
     manifest: () => Object.fromEntries(known),
+    has: rel => known.has(rel),
     read(p) { const rel = safeRel(p); return rel && !ignore(rel) ? readFile(rel) : null; },
 
     start() {
