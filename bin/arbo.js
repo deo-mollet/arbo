@@ -11,6 +11,7 @@ const { positionals: [cmd, ...args], values: opts } = parseArgs({
   options: {
     port: { type: 'string', default: '4242' },
     name: { type: 'string' },
+    code: { type: 'string' },
     'max-size': { type: 'string', default: '10' },
   },
 });
@@ -31,8 +32,9 @@ if (cmd === 'host' && args[0]) {
   }).then(h => {
     const ips = Object.values(os.networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal).map(i => i.address);
     console.log(`Partage de ${path.resolve(args[0])}`);
-    for (const ip of ips) console.log(`  Rejoindre : arbo join ${ip}:${h.port} <dossier> --name <nom>`);
-    console.log(`  Tableau croquis : ${h.boardUrl}`);
+    for (const ip of ips) console.log(`  Rejoindre : arbo join ${ip}:${h.port} <dossier> --name <nom> --code ${h.code}`);
+    console.log('  Le code est secret : envoie-le en message privé, pas sur un écran ou un canal public.');
+    console.log(`  Tableau croquis (sur cet ordinateur) : ${h.boardUrl}`);
     console.log(HELP);
     rl.on('line', line => {
       if (queue.length) {
@@ -48,11 +50,11 @@ if (cmd === 'host' && args[0]) {
       else if (c) console.log(HELP);
     });
   }).catch(err => { console.error(`Impossible de démarrer : ${err.message}`); process.exit(1); });
-} else if (cmd === 'join' && args[1] && opts.name) {
-  join(args[0], args[1], { name: opts.name, maxSize })
+} else if (cmd === 'join' && args[1] && opts.name && opts.code) {
+  join(args[0], args[1], { name: opts.name, code: opts.code, maxSize })
     .on('error', err => console.error(`Connexion impossible : ${err.message}`))
     .on('close', () => { console.log('Déconnecté.'); process.exit(1); });
 } else {
-  console.log('Usage :\n  arbo host <dossier> [--port 4242] [--name Alice] [--max-size 10]\n  arbo join <ip:port> <dossier> --name Bob');
+  console.log('Usage :\n  arbo host <dossier> [--port 4242] [--name Alice] [--max-size 10]\n  arbo join <ip:port> <dossier> --name Bob --code <code donné par l\'hôte>');
   process.exit(1);
 }

@@ -1,24 +1,48 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const WebSocket = require('ws');
 const { makeIgnore } = require('./paths');
 const { createSync } = require('./sync');
+const { readNonce, channel } = require('./secure');
+const { serveBoard } = require('./board-server');
 
 // Returns the WebSocket: listen to 'close' to know when the session ends.
-function join(addr, root, { name, maxSize = 10 * 1024 * 1024, log = console.log }) {
+function join(addr, root, { name, code, maxSize = 10 * 1024 * 1024, log = console.log }) {
   root = path.resolve(root);
   fs.mkdirSync(root, { recursive: true });
   const ws = new WebSocket(`ws://${addr}`, { maxPayload: Math.ceil(maxSize * 1.4) + 4096 });
-  const send = msg => msg && ws.readyState === 1 && ws.send(JSON.stringify(msg));
+  const nonce = crypto.randomBytes(16);
+  let ch = null, accepted = false;
+  const send = msg => msg && ch && ws.readyState === 1 && ws.send(ch.seal(msg));
   const sync = createSync(root, { ignore: makeIgnore(root), maxSize, log, onChange: send });
 
-  ws.on('open', () => { send({ type: 'hello', name }); log('En attente de l\'acceptation de l\'hôte…'); });
-  ws.on('message', raw => {
+  // Local board tabs: served on 127.0.0.1, relayed to the host inside the encrypted link.
+  const tabs = new Set();
+  const board = serveBoard(tab => {
+    tabs.add(tab);
+    if (accepted) send({ type: 'board', msg: { type: 'open' } });
+    tab.on('message', raw => { try { send({ type: 'board', msg: JSON.parse(raw) }); } catch {} });
+    tab.on('close', () => { tabs.delete(tab); if (!tabs.size) send({ type: 'board', msg: { type: 'close' } }); });
+  });
+
+  ws.on('open', () => ws.send(JSON.stringify({ type: 'nonce', n: nonce.toString('base64') })));
+  ws.on('message', (raw, isBinary) => {
+    if (!ch) {
+      const theirs = readNonce(raw, isBinary);
+      if (!theirs) return ws.close();
+      ch = channel(code, nonce, theirs, false);
+      send({ type: 'hello', name });
+      return log('En attente de l\'acceptation de l\'hôte…');
+    }
     let msg;
-    try { msg = JSON.parse(raw); } catch { return; }
+    try { msg = isBinary && ch.open(raw); } catch {}
+    if (!msg) { log('✗ Message illisible : mauvais code ou connexion altérée'); return ws.close(); }
     switch (msg.type) {
       case 'accepted':
-        log(`✓ Accepté. Tableau croquis : http://${addr}/?t=${msg.token}`);
+        accepted = true;
+        if (tabs.size) send({ type: 'board', msg: { type: 'open' } });
+        board.then(b => log(`✓ Accepté. Tableau croquis (sur cet ordinateur) : ${b.url}`));
         break;
       case 'rejected':
         log(`✗ ${msg.reason}`);
@@ -36,9 +60,14 @@ function join(addr, root, { name, maxSize = 10 * 1024 * 1024, log = console.log 
       case 'put': sync.applyPut(msg); break;
       case 'delete': sync.applyDelete(msg); break;
       case 'presence': log(`Connectés : ${msg.users.map(u => u.name).join(', ')}`); break;
+      case 'board': for (const t of tabs) if (t.readyState === 1) t.send(JSON.stringify(msg.msg)); break;
     }
   });
-  ws.on('close', () => sync.stop());
+  ws.on('close', (closeCode, reason) => {
+    if (closeCode === 4001) log(`✗ Refusé : ${reason}`);
+    sync.stop();
+    board.then(b => b.close());
+  });
   return ws;
 }
 

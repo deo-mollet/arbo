@@ -1,31 +1,31 @@
-const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { WebSocketServer } = require('ws');
 const { makeIgnore } = require('./paths');
 const { createSync } = require('./sync');
+const { newCode, readNonce, channel } = require('./secure');
+const { serveBoard } = require('./board-server');
 
 const PALETTE = ['#2a9d8f', '#e63946', '#457b9d', '#d4a017', '#8338ec', '#f4a261', '#ff006e', '#6d4c41'];
-const BOARD_HTML = path.join(__dirname, '..', 'public', 'board.html');
 const parse = raw => { try { return JSON.parse(raw); } catch { return null; } };
 
 // approve({ name, ip }, cb) decides each join request: cb(true) accepts, cb(false) refuses.
 function host(root, { port = 4242, name = 'hôte', maxSize = 10 * 1024 * 1024, approve, log = console.log }) {
   root = path.resolve(root);
   fs.mkdirSync(root, { recursive: true });
-  const peers = new Map();   // ws -> { name, token }   people syncing files
-  const boards = new Map();  // ws -> name              open sketch-board pages
+  const code = newCode();
+  const peers = new Set();   // accepted connections: { ws, ip, ch, name }
+  const boards = new Map();  // key -> { name, send }: open sketch boards (host tabs and relayed peers)
   const banned = new Set();
   const strokes = new Map(); // id -> { color, pts }
-  const hostToken = crypto.randomBytes(8).toString('hex');
-  const colors = new Map(); // name -> color, in order of arrival so neighbours never look alike
+  const colors = new Map();  // name -> color, in order of arrival so neighbours never look alike
   const colorOf = n => colors.get(n) ?? colors.set(n, PALETTE[colors.size % PALETTE.length]).get(n);
 
-  const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
-  const toPeers = (msg, except) => { for (const ws of peers.keys()) if (ws !== except) send(ws, msg); };
-  const toBoards = (msg, except) => { for (const ws of boards.keys()) if (ws !== except) send(ws, msg); };
-  const users = () => [name, ...[...peers.values()].map(p => p.name)];
+  const seal = (conn, msg) => conn.ws.readyState === 1 && conn.ws.send(conn.ch.seal(msg));
+  const toPeers = (msg, except) => { for (const p of peers) if (p !== except) seal(p, msg); };
+  const toBoards = (msg, except) => { for (const [key, b] of boards) if (key !== except) b.send(msg); };
+  const users = () => [name, ...[...peers].map(p => p.name)];
   const presence = () => {
     const msg = { type: 'presence', users: users().map(n => ({ name: n, color: colorOf(n) })) };
     toPeers(msg); toBoards(msg);
@@ -36,68 +36,88 @@ function host(root, { port = 4242, name = 'hôte', maxSize = 10 * 1024 * 1024, a
   sync.scan();
   sync.start();
 
-  const server = http.createServer((req, res) => {
-    if (req.url !== '/' && !req.url.startsWith('/?')) return res.writeHead(404).end();
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    fs.createReadStream(BOARD_HTML).pipe(res);
-  });
-  const wss = new WebSocketServer({ server, maxPayload: Math.ceil(maxSize * 1.4) + 4096 });
-
+  const wss = new WebSocketServer({ port, maxPayload: Math.ceil(maxSize * 1.4) + 4096 });
   wss.on('connection', (ws, req) => {
-    const ip = req.socket.remoteAddress?.replace(/^::ffff:/, '');
-    ws.once('message', raw => {
-      const msg = parse(raw);
-      if (msg?.type === 'board') return openBoard(ws, msg.token);
-      if (msg?.type !== 'hello' || typeof msg.name !== 'string') return ws.close();
-      const who = msg.name.trim().slice(0, 32);
-      const reject = reason => { send(ws, { type: 'rejected', reason }); ws.close(); };
-      if (!who) return reject('nom vide');
-      if (banned.has(who)) return reject('banni par l\'hôte');
-      if (users().includes(who)) return reject('nom déjà utilisé');
-      // Nothing is sent before the host says yes.
-      approve({ name: who, ip }, ok => {
-        if (ws.readyState !== 1) return log(`(${who} est parti avant la réponse)`);
-        if (!ok) return reject('refusé par l\'hôte');
-        if (users().includes(who)) return reject('nom déjà utilisé');
-        const token = crypto.randomBytes(8).toString('hex');
-        peers.set(ws, { name: who, token });
-        send(ws, { type: 'accepted', token, color: colorOf(who) });
-        send(ws, { type: 'manifest', files: sync.manifest() });
-        ws.on('message', raw => onPeerMessage(ws, who, parse(raw)));
-        ws.on('close', () => {
-          peers.delete(ws);
-          for (const [b, n] of boards) if (n === who) b.close(); // board access ends with the session
-          presence();
-          log(`- ${who} est parti`);
-        });
-        presence();
-        log(`+ ${who} a rejoint`);
-      });
+    const conn = { ws, ip: req.socket.remoteAddress?.replace(/^::ffff:/, ''), ch: null, name: null };
+    const nonce = crypto.randomBytes(16);
+    const deadline = setTimeout(() => !conn.name && ws.terminate(), 15000); // no idle sockets from strangers
+    ws.on('message', (raw, isBinary) => {
+      if (!conn.ch) {
+        const theirs = readNonce(raw, isBinary);
+        if (!theirs) return ws.close(4000, 'protocole invalide');
+        conn.ch = channel(code, nonce, theirs, true);
+        return ws.send(JSON.stringify({ type: 'nonce', n: nonce.toString('base64') }));
+      }
+      let msg;
+      try { msg = isBinary && conn.ch.open(raw); } catch {}
+      if (!msg) {
+        log(`! Connexion refusée depuis ${conn.ip} : mauvais code de session`);
+        return ws.close(4001, 'code de session invalide');
+      }
+      if (peers.has(conn)) onPeerMessage(conn, msg);
+      else if (!conn.name) onHello(conn, msg); // anything else before approval is ignored
+    });
+    ws.on('close', () => {
+      clearTimeout(deadline);
+      if (!peers.delete(conn)) return;
+      closeBoard(conn);
+      presence();
+      log(`- ${conn.name} est parti`);
     });
   });
 
-  function onPeerMessage(ws, who, msg) {
-    if (msg?.type === 'get') { const f = sync.read(msg.path); if (f) send(ws, f); return; }
-    const applied = msg?.type === 'put' ? sync.applyPut(msg) : msg?.type === 'delete' ? sync.applyDelete(msg) : null;
-    if (!applied) return;
-    toPeers(applied, ws);
-    activity(who, applied);
+  // Only reached by someone who has the session code. Nothing is shared before the host says yes.
+  function onHello(conn, msg) {
+    const who = msg.type === 'hello' && typeof msg.name === 'string' && msg.name.trim().slice(0, 32);
+    const reject = reason => { seal(conn, { type: 'rejected', reason }); conn.ws.close(); };
+    if (!who) return reject('nom invalide');
+    conn.name = who;
+    if (banned.has(who)) return reject('banni par l\'hôte');
+    if (users().includes(who)) return reject('nom déjà utilisé');
+    approve({ name: who, ip: conn.ip }, ok => {
+      if (conn.ws.readyState !== 1) return log(`(${who} est parti avant la réponse)`);
+      if (!ok) return reject('refusé par l\'hôte');
+      if (users().includes(who)) return reject('nom déjà utilisé');
+      peers.add(conn);
+      seal(conn, { type: 'accepted', color: colorOf(who) });
+      seal(conn, { type: 'manifest', files: sync.manifest() });
+      presence();
+      log(`+ ${who} a rejoint`);
+    });
   }
 
-  function openBoard(ws, token) {
-    const who = token === hostToken ? name : [...peers.values()].find(p => p.token === token)?.name;
-    if (!who) return ws.close();
-    boards.set(ws, who);
-    send(ws, {
+  function onPeerMessage(conn, msg) {
+    if (msg.type === 'board') {
+      const m = msg.msg;
+      if (m?.type === 'open') return openBoard(conn, conn.name, x => seal(conn, { type: 'board', msg: x }));
+      if (m?.type === 'close') return closeBoard(conn);
+      if (boards.has(conn)) onBoardMessage(conn, conn.name, m);
+      return;
+    }
+    if (msg.type === 'get') { const f = sync.read(msg.path); if (f) seal(conn, f); return; }
+    const applied = msg.type === 'put' ? sync.applyPut(msg) : msg.type === 'delete' ? sync.applyDelete(msg) : null;
+    if (!applied) return;
+    toPeers(applied, conn);
+    activity(conn.name, applied);
+  }
+
+  function openBoard(key, who, send) {
+    boards.set(key, { name: who, send });
+    send({
       type: 'init', me: { name: who, color: colorOf(who) }, files: Object.keys(sync.manifest()),
       strokes: [...strokes].map(([id, s]) => ({ id, ...s })),
     });
     presence();
-    ws.on('message', raw => onBoardMessage(ws, who, parse(raw)));
-    ws.on('close', () => { boards.delete(ws); toBoards({ type: 'cursor', name: who, gone: true }); });
   }
 
-  function onBoardMessage(ws, who, msg) {
+  function closeBoard(key) {
+    const b = boards.get(key);
+    if (!b) return;
+    boards.delete(key);
+    toBoards({ type: 'cursor', name: b.name, gone: true });
+  }
+
+  function onBoardMessage(key, who, msg) {
     if (msg?.type === 'draw' && typeof msg.id === 'string' && Array.isArray(msg.pts)) {
       const pts = msg.pts.filter(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)).slice(0, 500);
       const id = `${who}:${msg.id.slice(0, 32)}`;
@@ -108,34 +128,37 @@ function host(root, { port = 4242, name = 'hôte', maxSize = 10 * 1024 * 1024, a
       }
       if (s.pts.length > 20000) return;
       s.pts.push(...pts);
-      toBoards({ type: 'draw', id, color: s.color, pts }, ws);
+      toBoards({ type: 'draw', id, color: s.color, pts }, key);
     } else if (msg?.type === 'clear') {
       strokes.clear();
       toBoards({ type: 'clear' });
     } else if (msg?.type === 'cursor' && Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
-      toBoards({ type: 'cursor', name: who, color: colorOf(who), x: msg.x, y: msg.y }, ws);
+      toBoards({ type: 'cursor', name: who, color: colorOf(who), x: msg.x, y: msg.y }, key);
     }
   }
 
+  // The host's own board tabs, served on 127.0.0.1 only.
+  function onLocalBoard(ws) {
+    openBoard(ws, name, m => ws.readyState === 1 && ws.send(JSON.stringify(m)));
+    ws.on('message', raw => onBoardMessage(ws, name, parse(raw)));
+    ws.on('close', () => closeBoard(ws));
+  }
+
   function kick(who) {
-    for (const [ws, p] of peers) if (p.name === who) { send(ws, { type: 'rejected', reason: 'expulsé par l\'hôte' }); ws.close(); return true; }
+    for (const p of peers) if (p.name === who) { seal(p, { type: 'rejected', reason: 'expulsé par l\'hôte' }); p.ws.close(); return true; }
     return false;
   }
 
-  return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, () => {
-      const p = server.address().port;
-      resolve({
-        port: p,
-        boardUrl: `http://localhost:${p}/?t=${hostToken}`,
-        users,
-        kick,
-        ban: who => { banned.add(who); kick(who); },
-        close() { sync.stop(); wss.clients.forEach(ws => ws.terminate()); wss.close(); server.close(); },
-      });
-    });
-  });
+  const listening = new Promise((resolve, reject) => { wss.once('listening', resolve); wss.once('error', reject); });
+  return Promise.all([listening, serveBoard(onLocalBoard)]).then(([, board]) => ({
+    port: wss.address().port,
+    code,
+    boardUrl: board.url,
+    users,
+    kick,
+    ban: who => { banned.add(who); kick(who); },
+    close() { sync.stop(); wss.clients.forEach(ws => ws.terminate()); wss.close(); board.close(); },
+  }));
 }
 
 module.exports = { host };
