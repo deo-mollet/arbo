@@ -11,7 +11,8 @@
 <p align="center">
   <a href="https://github.com/deo-mollet/arbo/actions/workflows/test.yml"><img src="https://github.com/deo-mollet/arbo/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=node.js&logoColor=white" alt="Node.js 20 ou plus">
-  <img src="https://img.shields.io/badge/d%C3%A9pendances-1-2457C5" alt="Une seule dépendance">
+  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-supporté-555" alt="Windows, macOS et Linux">
+  <img src="https://img.shields.io/badge/installation-aucune-2457C5" alt="Aucune installation">
   <img src="https://img.shields.io/badge/chiffrement-AES--256--GCM-1E7F4F" alt="Chiffrement AES-256-GCM">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/deo-mollet/arbo?color=6B4E2E" alt="Licence MIT"></a>
 </p>
@@ -42,18 +43,25 @@ Alice héberge le projet sur son Mac et code dans WebStorm. Bob l'a dans `D:\hac
 - **Tableau croquis partagé** : schémas à plusieurs, curseurs des autres, et qui modifie quel fichier, en direct.
 - **Rien ne se perd** : rejoindre avec un dossier déjà rempli envoie tes fichiers à l'équipe au lieu de les supprimer.
 - **Tes secrets restent chez toi** : `.env`, clés SSH et certificats ne sont jamais partagés.
-- **Léger** : Node.js et une seule dépendance ([`ws`](https://github.com/websockets/ws)).
+- **Rien à installer** : Node.js suffit, sur Windows, macOS et Linux. Pas de `npm install` (la seule bibliothèque utilisée, [`ws`](https://github.com/websockets/ws), est incluse dans `vendor/`).
 
 ## Démarrage rapide
 
-Il faut [Node.js](https://nodejs.org) 20 ou plus récent sur chaque ordinateur.
+Il faut seulement [Node.js](https://nodejs.org) 20 ou plus récent (version « LTS »). Sur Windows : `winget install OpenJS.NodeJS.LTS`, puis ferme et rouvre le terminal.
 
-```bash
-git clone https://github.com/deo-mollet/arbo.git
-cd arbo
-npm install
-npm link            # rend la commande « arbo » disponible partout
-```
+Récupère Arbo avec `git clone https://github.com/deo-mollet/arbo.git`, ou télécharge le [ZIP](https://github.com/deo-mollet/arbo/archive/refs/heads/main.zip) et décompresse-le. **Aucune installation** : pas de `npm install`.
+
+Ouvre un terminal dans le dossier `arbo`, puis lance Arbo avec :
+
+| Système | Commande |
+|---------|----------|
+| **Windows** (PowerShell ou Invite de commandes) | `.\arbo.cmd` |
+| **macOS / Linux** | `node bin/arbo.js` |
+
+Dans les exemples ci-dessous, remplace `arbo` par la commande de ton système.
+
+> [!TIP]
+> Pour taper simplement `arbo` depuis n'importe quel dossier, lance `npm link` une fois dans le dossier `arbo` (sur Windows, utilise ensuite `arbo.cmd`).
 
 **1. Une personne héberge le dossier :**
 
@@ -84,9 +92,6 @@ arbo join 192.168.1.20:4242 ~/code/projet --name Bob --code ZtQVG_LB0fcrP985Z5vy
 ```
 
 Le dossier de Bob se remplit. Chacun ouvre son dossier dans son éditeur et travaille normalement. **Garde le terminal `arbo` ouvert** pendant la session.
-
-> [!TIP]
-> Sans `npm link`, remplace `arbo` par `node bin/arbo.js` depuis le dossier du dépôt.
 
 ## Utilisation
 
@@ -193,9 +198,15 @@ Lance l'hôte sur un autre port, par exemple `arbo host ./projet --port 5000`, e
 </details>
 
 <details>
-<summary><b>Windows : PowerShell refuse d'exécuter « arbo »</b></summary>
+<summary><b>Windows : « l'exécution de scripts est désactivée sur ce système »</b></summary>
 
-Tape `arbo.cmd` à la place de `arbo`, ou `node bin/arbo.js` depuis le dossier du dépôt.
+PowerShell bloque les scripts `.ps1`, dont `npm` et le raccourci créé par `npm link`. Arbo n'en a pas besoin : lance-le avec **`.\arbo.cmd`** depuis le dossier `arbo` (les fichiers `.cmd` ne sont pas bloqués). Si tu veux quand même utiliser npm, tape `npm.cmd` au lieu de `npm`.
+</details>
+
+<details>
+<summary><b>Windows : « node n'est pas reconnu »</b></summary>
+
+Node.js n'est pas installé, ou le terminal a été ouvert avant l'installation. Installe-le (`winget install OpenJS.NodeJS.LTS` ou [nodejs.org](https://nodejs.org)), puis **ferme et rouvre** le terminal. Vérifie avec `node --version` : il faut 20 ou plus.
 </details>
 
 <details>
@@ -218,7 +229,7 @@ La dernière sauvegarde gagne. Arbo synchronise des fichiers, pas des frappes : 
 npm test
 ```
 
-Les tests lancent un hôte et deux clients dans des dossiers temporaires, puis vérifient la synchro, les refus, le chiffrement (rejeu, altération, mauvais code), les secrets et le tableau. L'intégration continue les exécute sur Linux, macOS et Windows, avec Node 20 et 22.
+Les tests lancent un hôte et deux clients dans des dossiers temporaires, puis vérifient la synchro, les refus, le chiffrement (rejeu, altération, mauvais code), les secrets et le tableau. L'intégration continue les exécute sur Linux, macOS et Windows, avec Node 20 et 22, sans `npm install`, et vérifie que `arbo.cmd` fonctionne même quand PowerShell bloque les scripts.
 
 ```
 arbo/
@@ -232,6 +243,8 @@ arbo/
 │   ├── paths.js         Validation des chemins, fichiers ignorés
 │   └── term.js          Couleurs et questions du terminal
 ├── public/board.html    Tableau croquis (une seule page, sans dépendance)
+├── vendor/ws/           Bibliothèque WebSocket ws 8.23.1 (MIT), incluse pour éviter npm
+├── arbo.cmd             Lanceur Windows
 └── test/                Tests (node:test)
 ```
 

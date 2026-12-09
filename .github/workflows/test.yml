@@ -17,6 +17,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci
-      - run: npm test
+      # No npm install on purpose: Arbo must run straight from a clone or the ZIP.
+      - run: node --test test/sync.test.js
+      - run: node bin/arbo.js --help
+      - name: Windows launcher (cmd)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: arbo.cmd --help
+      - name: Windows launcher (PowerShell, scripts blocked)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Restricted -Force
+          .\arbo.cmd --help
+          if ($LASTEXITCODE -ne 0) { exit 1 }

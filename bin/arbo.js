@@ -70,6 +70,7 @@ function runHost(dir) {
       term.print(`  Envoie cette commande à ton équipe, ${s.bold('en message privé')} :`);
       term.print(`    ${s.cyan(joinCmd(ips[0] || '<ton-ip>'))}`);
       for (const ip of ips.slice(1)) term.print(s.dim(`    (sur un autre réseau : ${ip}:${h.port})`));
+      term.print(s.dim('    Sans npm link : « arbo » devient .\\arbo.cmd sur Windows, node bin/arbo.js sur macOS/Linux'));
     };
     const help = () => term.print(s.dim('  Commandes : users · kick <nom> · ban <nom> · code · tableau · aide · Ctrl+C pour arrêter'));
 
