@@ -27,6 +27,8 @@
   },
   "files": [
     "arbo.js",
+    "arbo.cmd",
+    "arbo.sh",
     "public"
   ],
   "scripts": {

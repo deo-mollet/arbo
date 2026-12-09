@@ -81,7 +81,7 @@ function runHost(dir: string, name = opts.name || os.userInfo().username): void 
       term.print(`  Invitation à envoyer à ton équipe, ${s.bold('en message privé')} :`);
       term.print(`    ${s.cyan(invitation(ips[0] ?? '<ton-ip>'))}`);
       for (const ip of ips.slice(1)) term.print(s.dim(`    (sur un autre réseau : ${ip}:${h.port})`));
-      term.print(s.dim(`    Chacun la colle telle quelle dans un terminal ouvert dans le dossier arbo, ou lance ${ARBO} et choisit 2.`));
+      term.print(s.dim(`    Chacun la colle dans un terminal ouvert dans le dossier arbo, ou lance arbo.cmd (Windows) / sh arbo.sh (macOS, Linux), qui installe Node.js s'il manque, et choisit 2.`));
     };
     const help = () => term.print(s.dim('  Commandes : users · kick <nom> · ban <nom> · code · tableau · aide · Ctrl+C pour arrêter'));
 

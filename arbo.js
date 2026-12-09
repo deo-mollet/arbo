@@ -4499,7 +4499,7 @@ function runHost(dir, name = opts.name || os.userInfo().username) {
       term.print(`  Invitation \xE0 envoyer \xE0 ton \xE9quipe, ${style.bold("en message priv\xE9")} :`);
       term.print(`    ${style.cyan(invitation(ips[0] ?? "<ton-ip>"))}`);
       for (const ip of ips.slice(1)) term.print(style.dim(`    (sur un autre r\xE9seau : ${ip}:${h.port})`));
-      term.print(style.dim(`    Chacun la colle telle quelle dans un terminal ouvert dans le dossier arbo, ou lance ${ARBO} et choisit 2.`));
+      term.print(style.dim(`    Chacun la colle dans un terminal ouvert dans le dossier arbo, ou lance arbo.cmd (Windows) / sh arbo.sh (macOS, Linux), qui installe Node.js s'il manque, et choisit 2.`));
     };
     const help = () => term.print(style.dim("  Commandes : users \xB7 kick <nom> \xB7 ban <nom> \xB7 code \xB7 tableau \xB7 aide \xB7 Ctrl+C pour arr\xEAter"));
     term.print(`

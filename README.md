@@ -43,20 +43,24 @@ Alice héberge le projet sur son Mac et code dans WebStorm. Bob l'a dans `D:\hac
 - **Tableau croquis partagé** : schémas à plusieurs, curseurs des autres, et qui modifie quel fichier, en direct.
 - **Rien ne se perd** : rejoindre avec un dossier déjà rempli envoie tes fichiers à l'équipe au lieu de les supprimer.
 - **Tes secrets restent chez toi** : `.env`, clés SSH et certificats ne sont jamais partagés.
-- **Une seule commande, partout** : `node arbo.js`, la même sur Windows, macOS et Linux. Node.js suffit : pas de `npm install`.
+- **Rien à préparer** : le lanceur installe Node.js s'il manque, puis ouvre Arbo. Pas de `npm install`.
 - **Écrit en TypeScript**, livré en un seul fichier `arbo.js` prêt à lancer.
 
 ## Démarrage rapide
 
-Il faut seulement [Node.js](https://nodejs.org) 22 ou plus récent (version « LTS »). Sur Windows : `winget install OpenJS.NodeJS.LTS`, puis ferme et rouvre le terminal.
+Récupère Arbo avec `git clone https://github.com/deo-mollet/arbo.git`, ou télécharge le [ZIP](https://github.com/deo-mollet/arbo/archive/refs/heads/main.zip) et décompresse-le. Puis lance Arbo depuis le dossier `arbo` :
 
-Récupère Arbo avec `git clone https://github.com/deo-mollet/arbo.git`, ou télécharge le [ZIP](https://github.com/deo-mollet/arbo/archive/refs/heads/main.zip) et décompresse-le. Ouvre un terminal **dans le dossier `arbo`** (sous Windows : clic droit dans le dossier, « Ouvrir dans le Terminal »), puis lance :
+| Système | Lance Arbo |
+|---------|------------|
+| **Windows** | Double-clique sur `arbo.cmd`, ou tape `.\arbo.cmd` dans un terminal ouvert dans le dossier |
+| **macOS / Linux** | `sh arbo.sh` dans un terminal ouvert dans le dossier |
 
-```bash
-node arbo.js
-```
+Le lanceur vérifie d'abord que [Node.js](https://nodejs.org) 22 ou plus récent est installé :
 
-C'est **la seule commande à connaître**, identique sur Windows (PowerShell ou cmd), macOS et Linux. Arbo pose ensuite les questions une à une :
+- **Node.js est là** : Arbo s'ouvre directement.
+- **Node.js manque ou est trop ancien** : le lanceur installe la version LTS officielle. Windows demande l'autorisation d'installer ; macOS et Linux demandent ton mot de passe. Sur Windows, Arbo s'ouvre ensuite dans une nouvelle fenêtre ; sur macOS et Linux, dans le même terminal.
+
+Une fois Node.js installé, `node arbo.js` fait exactement la même chose, sur tous les systèmes. Arbo pose ensuite les questions une à une :
 
 ```
 ● Arbo : partage un dossier en direct avec ton équipe
@@ -249,11 +253,12 @@ npm test            # tests sur les sources .ts
 npm run build       # régénère arbo.js et public/board.js : à commiter avec tes changements
 ```
 
-Les tests lancent un hôte et deux clients dans des dossiers temporaires, puis vérifient la synchro, les refus, le chiffrement (rejeu, altération, mauvais code), les secrets et le tableau. L'intégration continue les exécute sur Linux, macOS et Windows avec Node 22 et 24, vérifie que `node arbo.js` marche sans `npm install` (même quand PowerShell bloque les scripts), et que `arbo.js` est bien à jour avec `src/`.
+Les tests lancent un hôte et deux clients dans des dossiers temporaires, puis vérifient la synchro, les refus, le chiffrement (rejeu, altération, mauvais code), les secrets et le tableau. L'intégration continue les exécute sur Linux, macOS et Windows avec Node 22 et 24, vérifie que `node arbo.js` marche sans `npm install` (même quand PowerShell bloque les scripts), que `arbo.js` est bien à jour avec `src/`, et que `arbo.cmd` et `arbo.sh` installent Node.js sur une machine qui ne l'a pas.
 
 ```
 arbo/
 ├── arbo.js              Arbo prêt à lancer (généré par npm run build)
+├── arbo.cmd, arbo.sh    Lanceurs : installent Node.js s'il manque, puis lancent arbo.js
 ├── src/
 │   ├── cli.ts           Commandes et mode guidé
 │   ├── host.ts          Serveur, acceptation, rediffusion, tableau
