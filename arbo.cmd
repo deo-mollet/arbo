@@ -1,0 +1,3 @@
+@echo off
+rem Lance Arbo sans npm : arbo.cmd host <dossier> ou arbo.cmd join ...
+node "%~dp0bin\arbo.js" %*

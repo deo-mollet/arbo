@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { WebSocketServer } = require('ws');
+const { WebSocketServer } = require('../vendor/ws');
 const { makeIgnore } = require('./paths');
 const { createSync } = require('./sync');
 const { newCode, readNonce, channel } = require('./secure');

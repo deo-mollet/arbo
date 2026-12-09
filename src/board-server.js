@@ -2,7 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { WebSocketServer } = require('ws');
+const { WebSocketServer } = require('../vendor/ws');
 
 const BOARD_HTML = path.join(__dirname, '..', 'public', 'board.html');
 
