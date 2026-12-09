@@ -13,7 +13,8 @@ function join(addr, root, { name, code, maxSize = 10 * 1024 * 1024, log = consol
   fs.mkdirSync(root, { recursive: true });
   const ws = new WebSocket(`ws://${addr}`, { maxPayload: Math.ceil(maxSize * 1.4) + 4096 });
   const nonce = crypto.randomBytes(16);
-  let ch = null, accepted = false;
+  let ch = null, accepted = false, hostName = 'l\'hôte', people = null;
+  const waiting = new Set(); // files requested during the first sync
   const send = msg => msg && ch && ws.readyState === 1 && ws.send(ch.seal(msg));
   const sync = createSync(root, { ignore: makeIgnore(root), maxSize, log, onChange: send });
 
@@ -26,23 +27,27 @@ function join(addr, root, { name, code, maxSize = 10 * 1024 * 1024, log = consol
     tab.on('close', () => { tabs.delete(tab); if (!tabs.size) send({ type: 'board', msg: { type: 'close' } }); });
   });
 
-  ws.on('open', () => ws.send(JSON.stringify({ type: 'nonce', n: nonce.toString('base64') })));
+  ws.on('open', () => { log(`  Connexion à ${addr}…`); ws.send(JSON.stringify({ type: 'nonce', n: nonce.toString('base64') })); });
   ws.on('message', (raw, isBinary) => {
     if (!ch) {
       const theirs = readNonce(raw, isBinary);
       if (!theirs) return ws.close();
       ch = channel(code, nonce, theirs, false);
-      send({ type: 'hello', name });
-      return log('En attente de l\'acceptation de l\'hôte…');
+      return send({ type: 'hello', name });
     }
     let msg;
     try { msg = isBinary && ch.open(raw); } catch {}
     if (!msg) { log('✗ Message illisible : mauvais code ou connexion altérée'); return ws.close(); }
     switch (msg.type) {
+      case 'pending':
+        hostName = msg.host;
+        log(`✓ Code valide. ${hostName} (l'hôte) doit maintenant accepter ta demande…`);
+        break;
       case 'accepted':
         accepted = true;
         if (tabs.size) send({ type: 'board', msg: { type: 'open' } });
-        board.then(b => log(`✓ Accepté. Tableau croquis (sur cet ordinateur) : ${b.url}`));
+        log(`✓ ${hostName} t'a accepté`);
+        board.then(b => log(`  Tableau croquis : ${b.url}`));
         break;
       case 'rejected':
         log(`✗ ${msg.reason}`);
@@ -50,16 +55,34 @@ function join(addr, root, { name, code, maxSize = 10 * 1024 * 1024, log = consol
       case 'manifest': {
         const remote = msg.files && typeof msg.files === 'object' ? msg.files : {};
         const local = sync.scan();
-        for (const [p, hash] of Object.entries(remote)) if (local[p] !== hash) send({ type: 'get', path: p });
+        for (const [p, hash] of Object.entries(remote)) if (local[p] !== hash) { waiting.add(p); send({ type: 'get', path: p }); }
         // Files only we have are sent to the host instead of deleted: joining never destroys local work.
-        for (const p of Object.keys(local)) if (!Object.hasOwn(remote, p)) send(sync.read(p));
+        const mine = Object.keys(local).filter(p => !Object.hasOwn(remote, p));
+        mine.forEach(p => send(sync.read(p)));
         sync.start();
-        log(`✓ Synchro en direct de ${root}`);
+        if (mine.length) log(`  ${mine.length} fichier(s) qui n'existaient que chez toi envoyé(s) à l'équipe`);
+        log(waiting.size ? `  Téléchargement de ${waiting.size} fichier(s)…` : `✓ Dossier à jour, synchro en direct : ${root}`);
         break;
       }
-      case 'put': sync.applyPut(msg); break;
-      case 'delete': sync.applyDelete(msg); break;
-      case 'presence': log(`Connectés : ${msg.users.map(u => u.name).join(', ')}`); break;
+      case 'put': {
+        const existed = sync.has(msg.path);
+        if (sync.applyPut(msg) && msg.by) log(`  ${msg.by} ${existed ? 'a modifié' : 'a ajouté'} ${msg.path}`);
+        if (waiting.delete(msg.path) && !waiting.size) log(`✓ Dossier à jour, synchro en direct : ${root}`);
+        break;
+      }
+      case 'delete':
+        if (sync.applyDelete(msg) && msg.by) log(`  ${msg.by} a supprimé ${msg.path}`);
+        break;
+      case 'presence': {
+        const now = msg.users.map(u => u.name);
+        if (!people) log(`  Dans la session : ${now.join(', ')}`);
+        else {
+          now.filter(n => !people.includes(n)).forEach(n => log(`+ ${n} a rejoint`));
+          people.filter(n => !now.includes(n)).forEach(n => log(`- ${n} est parti`));
+        }
+        people = now;
+        break;
+      }
       case 'board': for (const t of tabs) if (t.readyState === 1) t.send(JSON.stringify(msg.msg)); break;
     }
   });
@@ -68,6 +91,7 @@ function join(addr, root, { name, code, maxSize = 10 * 1024 * 1024, log = consol
     sync.stop();
     board.then(b => b.close());
   });
+  ws.boardUrl = board.then(b => b.url); // for the CLI's "tableau" command
   return ws;
 }
 
