@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+if (Number(process.versions.node.split('.')[0]) < 20) {
+  console.error(`Arbo a besoin de Node.js 20 ou plus récent (tu as ${process.version}). Installe la version LTS depuis https://nodejs.org`);
+  process.exit(1);
+}
 const os = require('node:os');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
@@ -11,6 +15,7 @@ const USAGE = `${s.bold('arbo')} : partage un dossier en direct avec ton équipe
 ${s.bold('Héberger')}   arbo host <dossier> [--name Alice] [--port 4242] [--max-size 10]
 ${s.bold('Rejoindre')}  arbo join <ip:port> <dossier> --name Bob --code <code>
 
+Sans argument, Arbo pose les questions une à une.
 Le code est affiché par l'hôte au démarrage.`;
 
 let parsed;
@@ -33,7 +38,9 @@ const { positionals: [cmd, ...args], values: opts } = parsed;
 const maxSize = Number(opts['max-size']) * 1024 * 1024;
 const fail = text => { console.error(`${s.red('✗')} ${text}\n\n${USAGE}`); process.exit(1); };
 
-if (opts.help || !cmd) {
+if (!cmd && !opts.help && process.stdin.isTTY) {
+  wizard().catch(() => process.exit(0)); // Ctrl+C during a question
+} else if (opts.help || !cmd) {
   console.log(USAGE);
 } else if (cmd === 'host') {
   if (!args[0]) fail('Indique le dossier à partager : arbo host ./mon-projet');
@@ -67,10 +74,10 @@ function runHost(dir) {
     const ips = Object.values(os.networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal).map(i => i.address);
     const joinCmd = ip => `arbo join ${ip}:${h.port} ${path.basename(root)} --name <nom> --code ${h.code}`;
     const showJoin = () => {
-      term.print(`  Envoie cette commande à ton équipe, ${s.bold('en message privé')} :`);
+      term.print(`  Invitation à envoyer à ton équipe, ${s.bold('en message privé')} :`);
       term.print(`    ${s.cyan(joinCmd(ips[0] || '<ton-ip>'))}`);
       for (const ip of ips.slice(1)) term.print(s.dim(`    (sur un autre réseau : ${ip}:${h.port})`));
-      term.print(s.dim('    Sans npm link : « arbo » devient .\\arbo.cmd sur Windows, node bin/arbo.js sur macOS/Linux'));
+      term.print(s.dim('    Pour rejoindre : lancer Arbo (double-clic sur arbo.cmd sous Windows), choisir 2 et coller cette ligne.'));
     };
     const help = () => term.print(s.dim('  Commandes : users · kick <nom> · ban <nom> · code · tableau · aide · Ctrl+C pour arrêter'));
 
@@ -124,4 +131,41 @@ function runJoin(addr, dir) {
     else if (c) term.print(s.dim('  Commandes : tableau · Ctrl+C pour quitter'));
   });
   term.rl.on('close', () => { if (process.stdin.isTTY) process.exit(0); });
+}
+
+// Guided mode, for a double-click on arbo.cmd or `node bin/arbo.js` without arguments.
+async function wizard() {
+  const rl = require('node:readline/promises').createInterface({ input: process.stdin, output: process.stdout });
+  const clean = a => {
+    a = a.trim().replace(/^&\s*/, '').replace(/^["']|["']$/g, ''); // folders dropped on the window arrive quoted
+    return process.platform === 'win32' ? a : a.replace(/\\(.)/g, '$1'); // macOS escapes spaces when dropping
+  };
+  const ask = async (question, fallback) => clean(await rl.question(fallback ? `${question} ${s.dim(`[${fallback}]`)} ` : `${question} `)) || fallback || '';
+  const me = os.userInfo().username;
+
+  console.log(`\n${s.green('●')} ${s.bold('Arbo')} : partage un dossier en direct avec ton équipe\n`);
+  console.log(`  ${s.bold('1')}  Héberger : je partage un de mes dossiers`);
+  console.log(`  ${s.bold('2')}  Rejoindre : on m'a envoyé une invitation\n`);
+  let choice;
+  while (!['1', '2'].includes(choice = await ask('Ton choix (1 ou 2) :')));
+
+  if (choice === '1') {
+    let dir;
+    while (!(dir = await ask('Dossier à partager (glisse-le dans cette fenêtre, ou tape son chemin) :')));
+    opts.name = await ask('Ton nom :', me);
+    rl.close();
+    return runHost(dir);
+  }
+
+  const invite = await ask('Colle l\'invitation reçue (la ligne qui commence par « arbo join ») :');
+  let addr = invite.match(/(\S+:\d{2,5})(?=\s|$)/)?.[1];
+  let code = invite.match(/--code\s+(\S+)/)?.[1];
+  const folder = invite.match(/join\s+\S+\s+([^\s<-][^\s<]*)/)?.[1];
+  while (!addr) addr = await ask('Adresse de l\'hôte (par exemple 192.168.1.20:4242) :');
+  while (!code) code = await ask('Code de session :');
+  opts.name = await ask('Ton nom :', me);
+  opts.code = code;
+  const dir = await ask('Où mettre le dossier partagé ?', path.join(os.homedir(), 'Arbo', folder || 'projet'));
+  rl.close();
+  runJoin(addr, dir);
 }

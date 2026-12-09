@@ -51,17 +51,38 @@ Il faut seulement [Node.js](https://nodejs.org) 20 ou plus récent (version « L
 
 Récupère Arbo avec `git clone https://github.com/deo-mollet/arbo.git`, ou télécharge le [ZIP](https://github.com/deo-mollet/arbo/archive/refs/heads/main.zip) et décompresse-le. **Aucune installation** : pas de `npm install`.
 
-Ouvre un terminal dans le dossier `arbo`, puis lance Arbo avec :
+### Le plus simple : laisse Arbo te guider
 
-| Système | Commande |
-|---------|----------|
-| **Windows** (PowerShell ou Invite de commandes) | `.\arbo.cmd` |
-| **macOS / Linux** | `node bin/arbo.js` |
+| Système | Lance Arbo |
+|---------|------------|
+| **Windows** | **Double-clique sur `arbo.cmd`** dans le dossier `arbo` |
+| **macOS / Linux** | `node bin/arbo.js` dans un terminal ouvert dans le dossier `arbo` |
 
-Dans les exemples ci-dessous, remplace `arbo` par la commande de ton système.
+Arbo pose ensuite les questions une à une :
+
+```
+● Arbo : partage un dossier en direct avec ton équipe
+
+  1  Héberger : je partage un de mes dossiers
+  2  Rejoindre : on m'a envoyé une invitation
+
+Ton choix (1 ou 2) : 2
+Colle l'invitation reçue (la ligne qui commence par « arbo join ») : arbo join 192.168.1.20:4242 projet --name <nom> --code ZtQVG_…
+Ton nom : [bob] Bob
+Où mettre le dossier partagé ? [C:\Users\bob\Arbo\projet]
+```
+
+- **Héberger** : choisis `1` et glisse ton dossier dans la fenêtre. Arbo affiche une **invitation** : envoie-la à ton équipe en message privé.
+- **Rejoindre** : choisis `2` et colle l'invitation. Appuie sur Entrée pour garder les réponses proposées entre crochets.
+
+Si Node.js manque, `arbo.cmd` le dit et ouvre la page de téléchargement.
+
+### En ligne de commande
+
+Les mêmes actions existent en une seule commande. Dans les exemples ci-dessous, remplace `arbo` par `arbo.cmd` sur Windows ou `node bin/arbo.js` sur macOS/Linux.
 
 > [!TIP]
-> Pour taper simplement `arbo` depuis n'importe quel dossier, lance `npm link` une fois dans le dossier `arbo` (sur Windows, utilise ensuite `arbo.cmd`).
+> Pour taper simplement `arbo` depuis n'importe quel dossier, lance `npm link` une fois dans le dossier `arbo`.
 
 **1. Une personne héberge le dossier :**
 
@@ -99,6 +120,7 @@ Le dossier de Bob se remplit. Chacun ouvre son dossier dans son éditeur et trav
 
 | Commande | Description |
 |----------|-------------|
+| `arbo` | Mode guidé : Arbo pose les questions une à une |
 | `arbo host <dossier>` | Partage un dossier (il est créé s'il n'existe pas) |
 | `arbo join <ip:port> <dossier> --name <nom> --code <code>` | Rejoint une session dans un dossier local |
 
@@ -198,9 +220,11 @@ Lance l'hôte sur un autre port, par exemple `arbo host ./projet --port 5000`, e
 </details>
 
 <details>
-<summary><b>Windows : « l'exécution de scripts est désactivée sur ce système »</b></summary>
+<summary><b>Windows : « .\arbo.cmd n'est pas reconnu »</b></summary>
 
-PowerShell bloque les scripts `.ps1`, dont `npm` et le raccourci créé par `npm link`. Arbo n'en a pas besoin : lance-le avec **`.\arbo.cmd`** depuis le dossier `arbo` (les fichiers `.cmd` ne sont pas bloqués). Si tu veux quand même utiliser npm, tape `npm.cmd` au lieu de `npm`.
+- Le terminal n'est pas ouvert dans le bon dossier. Avec le ZIP, le dossier s'appelle souvent `arbo-main`, parfois un dans l'autre : ouvre celui qui contient `arbo.cmd`. Le plus simple reste de **double-cliquer sur `arbo.cmd`** dans l'Explorateur.
+- Ta copie date d'avant l'ajout de `arbo.cmd` : lance `git pull`, ou retélécharge le ZIP.
+- PowerShell bloque `npm` et le raccourci de `npm link` (« l'exécution de scripts est désactivée ») : Arbo n'en a pas besoin, utilise `arbo.cmd`.
 </details>
 
 <details>
@@ -244,7 +268,7 @@ arbo/
 │   └── term.js          Couleurs et questions du terminal
 ├── public/board.html    Tableau croquis (une seule page, sans dépendance)
 ├── vendor/ws/           Bibliothèque WebSocket ws 8.23.1 (MIT), incluse pour éviter npm
-├── arbo.cmd             Lanceur Windows
+├── arbo.cmd             Lanceur Windows (double-clic)
 └── test/                Tests (node:test)
 ```
 

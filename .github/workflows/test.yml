@@ -31,3 +31,11 @@ jobs:
           Set-ExecutionPolicy -Scope Process -ExecutionPolicy Restricted -Force
           .\arbo.cmd --help
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Windows launcher without Node.js
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          set "PATH=C:\Windows\System32"
+          call arbo.cmd < nul > out.txt 2>&1
+          type out.txt
+          findstr /c:"Node.js n'est pas installe" out.txt
