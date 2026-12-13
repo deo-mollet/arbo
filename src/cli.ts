@@ -1,3 +1,5 @@
+// Entry point of arbo.js: reads the command line, then runs the host, the client or the guided mode.
+// The only module that reads the keyboard, prints the usage or calls process.exit.
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -40,7 +42,8 @@ try {
   process.exit(1);
 }
 const { positionals: [cmd, ...args], values: opts } = parsed;
-const maxSize = Number(opts['max-size']) * 1024 * 1024;
+const maxSize = Number(opts['max-size']) * 1024 * 1024; // --max-size is in MB, host() and join() take bytes
+/** Prints the error and the usage, then exits: returns never, so it can stand in for a missing value. */
 const fail = (text: string): never => { console.error(`${s.red('✗')} ${text}\n\n${USAGE}`); process.exit(1); };
 
 if (!cmd && !opts.help && process.stdin.isTTY) {
@@ -58,6 +61,10 @@ if (!cmd && !opts.help && process.stdin.isTTY) {
   fail(`Commande inconnue : ${cmd}`);
 }
 
+/**
+ * Shares `dir`: starts the host, prints the invitation and the board link, asks the host about each
+ * join request (one at a time, in order) and runs the commands typed in the terminal.
+ */
 function runHost(dir: string, name = opts.name || os.userInfo().username): void {
   const term = terminal();
   const queue: { who: JoinRequest; cb: (ok: boolean) => void }[] = []; // join requests, asked one at a time
@@ -75,6 +82,7 @@ function runHost(dir: string, name = opts.name || os.userInfo().username): void 
     approve: (who, cb) => { queue.push({ who, cb }); if (queue.length === 1) askNext(); },
   }).then(h => {
     const root = path.resolve(dir);
+    // Every IPv4 address of this machine: the first goes in the invitation, the others are shown for other networks.
     const ips = Object.values(os.networkInterfaces()).flat().filter(i => i?.family === 'IPv4' && !i.internal).map(i => i!.address);
     const invitation = (ip: string) => `${ARBO} join ${ip}:${h.port} ${path.basename(root)} --name <nom> --code ${h.code}`;
     const showJoin = () => {
@@ -119,6 +127,7 @@ function runHost(dir: string, name = opts.name || os.userInfo().username): void 
   });
 }
 
+/** Joins the session at `addr` in the local folder `dir`; the process ends when the host closes the link. */
 function runJoin(addr: string, dir: string, name: string, code: string): void {
   const term = terminal();
   const session = join(addr, dir, { name, code, maxSize, log: line => term.log(line) });
@@ -137,7 +146,10 @@ function runJoin(addr: string, dir: string, name: string, code: string): void {
   term.rl.on('close', () => { if (process.stdin.isTTY) process.exit(0); });
 }
 
-/** Guided mode: `node arbo.js` without arguments. */
+/**
+ * Guided mode: `node arbo.js` without arguments. Asks host or join, then the missing answers one by one.
+ * For join, the pasted invitation is parsed for the address, the code and the folder name.
+ */
 async function wizard(): Promise<void> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const clean = (a: string) => {

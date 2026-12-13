@@ -1,3 +1,5 @@
+// The host: a WebSocket server and the source of truth for the shared folder.
+// Every change from a client is applied here first, then rebroadcast to the others.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -9,34 +11,55 @@ import { newCode, readNonce, channel, type Channel } from './secure.ts';
 import { serveBoard } from './board-server.ts';
 import type { BoardEvent, FileMsg, Msg, Point } from './protocol.ts';
 
+// One color per person, given in order of arrival.
 const PALETTE = ['#2a9d8f', '#e63946', '#457b9d', '#d4a017', '#8338ec', '#f4a261', '#ff006e', '#6d4c41'];
+/** Parses JSON from a local board tab; null if it is not valid JSON. */
 const parse = (raw: unknown): Msg | null => { try { return JSON.parse(String(raw)); } catch { return null; } };
 
+/** Someone with the right code who asks to join, shown to the host for approval. */
 export interface JoinRequest { name: string; ip: string }
 
 export interface HostOptions {
+  /** TCP port of the server; 0 picks a free one (tests). Default 4242. */
   port?: number;
+  /** The host's name, shown to the others. */
   name?: string;
+  /** Largest file shared, in bytes. Default 10 MB. */
   maxSize?: number;
   /** Decides each join request: cb(true) accepts, cb(false) refuses. */
   approve: (who: JoinRequest, cb: (ok: boolean) => void) => void;
+  /** Where status lines go; their first character (+, -, !, ✓, ✗) sets their color in the terminal. */
   log?: (line: string) => void;
 }
 
+/** A running session, returned once the server and the board both listen. */
 export interface Host {
+  /** The port actually used. */
   port: number;
+  /** Secret session code to put in the invitation. */
   code: string;
+  /** The host's own board link (127.0.0.1, with its token). */
   boardUrl: string;
+  /** Names in the session, the host first. */
   users(): string[];
+  /** Disconnects `name`; false if nobody has that name. */
   kick(name: string): boolean;
+  /** Disconnects `name` and refuses their next requests until the host stops. */
   ban(name: string): void;
+  /** Stops watching, closes every connection and the board server. Files stay on disk. */
   close(): void;
 }
 
+/** One incoming connection: `ch` is set after the nonce exchange, `name` after a valid hello. */
 interface Conn { ws: WebSocket; ip: string; ch: Channel | null; name: string | null }
+/** An open board: whose it is, and how to send it an event (encrypted relay or local tab). */
 interface BoardTarget { name: string; send: (event: BoardEvent) => void }
 type BoardKey = Conn | WebSocket; // a relayed peer, or one of the host's own tabs
 
+/**
+ * Shares `dir` (created if missing). A client must prove it has the session code (its hello has to
+ * decrypt), then be approved through `approve`; only then does it receive the manifest and the files.
+ */
 export function host(dir: string, { port = 4242, name = 'hôte', maxSize = 10 * 1024 * 1024, approve, log = console.log }: HostOptions): Promise<Host> {
   const root = path.resolve(dir);
   fs.mkdirSync(root, { recursive: true });
@@ -48,21 +71,27 @@ export function host(dir: string, { port = 4242, name = 'hôte', maxSize = 10 * 
   const colors = new Map<string, string>();       // in order of arrival, so neighbours never look alike
   const colorOf = (n: string) => colors.get(n) ?? colors.set(n, PALETTE[colors.size % PALETTE.length]!).get(n)!;
 
+  // Senders: to one peer (encrypted), to every peer, to every open board. `except` skips the author.
   const seal = (conn: Conn, msg: object) => { if (conn.ch && conn.ws.readyState === 1) conn.ws.send(conn.ch.seal(msg)); };
   const toPeers = (msg: object, except?: Conn) => { for (const p of peers) if (p !== except) seal(p, msg); };
   const toBoards = (event: BoardEvent, except?: BoardKey) => { for (const [key, b] of boards) if (key !== except) b.send(event); };
   const users = () => [name, ...[...peers].map(p => p.name!)];
+  // Tells peers and boards who is connected, after every join, leave or board opening.
   const presence = () => {
     const msg = { type: 'presence' as const, users: users().map(n => ({ name: n, color: colorOf(n), host: n === name })) };
     toPeers(msg); toBoards(msg);
   };
+  // Lights up the file in everyone's board tree and adds a line to the activity feed.
   const activity = (user: string, msg: FileMsg) => toBoards({ type: 'activity', user, color: colorOf(user), op: msg.type, path: msg.path });
 
+  // The host's own saves go straight to every peer.
   const sync = createSync(root, { ignore: makeIgnore(root), maxSize, log, onChange: msg => { toPeers({ ...msg, by: name }); activity(name, msg); } });
   sync.scan();
   sync.start();
 
   const wss = new WebSocketServer({ port, maxPayload: Math.ceil(maxSize * 1.4) + 4096 });
+  // First frame: the client's nonce, in clear. After that, every frame is encrypted; one that fails to
+  // open means a wrong code (or tampering) and closes the connection.
   wss.on('connection', (ws, req) => {
     const conn: Conn = { ws, ip: req.socket.remoteAddress?.replace(/^::ffff:/, '') ?? '?', ch: null, name: null };
     const nonce = crypto.randomBytes(16);
@@ -113,6 +142,7 @@ export function host(dir: string, { port = 4242, name = 'hôte', maxSize = 10 * 
     });
   }
 
+  // A message from an accepted peer: board relay, file request, or a change to apply here and rebroadcast.
   function onPeerMessage(conn: Conn, msg: Msg): void {
     const who = conn.name!;
     if (msg.type === 'board') {
@@ -131,6 +161,7 @@ export function host(dir: string, { port = 4242, name = 'hôte', maxSize = 10 * 
     log(`  ${who} ${applied.type === 'delete' ? 'a supprimé' : existed ? 'a modifié' : 'a ajouté'} ${applied.path}`);
   }
 
+  // Registers a board and sends it the full state (strokes, files, who it is).
   function openBoard(key: BoardKey, who: string, send: (event: BoardEvent) => void): void {
     boards.set(key, { name: who, send });
     send({
@@ -140,6 +171,7 @@ export function host(dir: string, { port = 4242, name = 'hôte', maxSize = 10 * 
     presence();
   }
 
+  // Forgets a board and removes its cursor from the others.
   function closeBoard(key: BoardKey): void {
     const b = boards.get(key);
     if (!b) return;
@@ -147,6 +179,9 @@ export function host(dir: string, { port = 4242, name = 'hôte', maxSize = 10 * 
     toBoards({ type: 'cursor', name: b.name, gone: true });
   }
 
+  // Checks and applies a board action, then forwards it to the other boards. Sizes are capped
+  // (500 points per message, 20 000 per stroke, 5 000 strokes) so a peer cannot fill the host's memory.
+  // Stroke ids are prefixed with the author's name: nobody can extend or overwrite someone else's stroke.
   function onBoardMessage(key: BoardKey, who: string, msg: Msg | null): void {
     if (msg?.type === 'draw' && typeof msg.id === 'string' && Array.isArray(msg.pts)) {
       const pts = (msg.pts as unknown[]).filter((p): p is Point => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)).slice(0, 500);

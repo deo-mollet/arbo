@@ -6,11 +6,13 @@ import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Msg } from './protocol.ts';
 
+// The only two files served: URL -> [file in public/, content type].
 const FILES: Record<string, [string, string]> = {
   '/': ['board.html', 'text/html; charset=utf-8'],
   '/board.js': ['board.js', 'text/javascript; charset=utf-8'],
 };
 
+/** `url` already holds the token (`?t=…`): it is the link to open. */
 export interface BoardServer { url: string; close(): void }
 
 /**

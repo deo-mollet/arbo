@@ -4,25 +4,36 @@ import crypto from 'node:crypto';
 import { safeRel, type Ignore } from './paths.ts';
 import type { DeleteMsg, FileMsg, Msg, PutMsg } from './protocol.ts';
 
+// Content hash used to tell a real change from an echo of our own write; not a security measure.
 const sha1 = (buf: Buffer) => crypto.createHash('sha1').update(buf).digest('hex');
 
 export interface SyncOptions {
+  /** Paths never read, watched or written. */
   ignore: Ignore;
+  /** Largest file read or written, in bytes. */
   maxSize: number;
+  /** Called with each local change (a save or a deletion) to send to the others. */
   onChange: (msg: FileMsg) => void;
+  /** Where warnings go (file too big, write failed). */
   log?: (line: string) => void;
 }
 
 export interface Sync {
   /** Reads the whole folder; returns { path: hash }. */
   scan(): Record<string, string>;
+  /** The last known { path: hash }, without reading the disk. */
   manifest(): Record<string, string>;
+  /** Whether `rel` is a known file. */
   has(rel: string): boolean;
+  /** Reads one file asked by a peer; null if the path is unsafe, ignored, missing or too big. */
   read(p: unknown): PutMsg | null;
+  /** Starts watching the folder; local changes go to onChange. */
   start(): void;
+  /** Stops watching and drops pending checks. */
   stop(): void;
   /** Writes a file received from the network; returns the clean message, or null if refused or unchanged. */
   applyPut(msg: Msg): PutMsg | null;
+  /** Deletes a file or folder received from the network; returns the clean message, or null if refused. */
   applyDelete(msg: Msg): DeleteMsg | null;
 }
 
@@ -33,7 +44,9 @@ export function createSync(root: string, { ignore, maxSize, onChange, log = cons
   const timers = new Map<string, NodeJS.Timeout>();
   let watcher: fs.FSWatcher | undefined;
 
+  // "a/b" (network form) -> absolute path with this system's separator.
   const abs = (rel: string) => path.join(root, ...rel.split('/'));
+  // `rel` itself and every known file below it: what a deleted folder takes with it.
   const under = (rel: string) => [...known.keys()].filter(k => k === rel || k.startsWith(rel + '/'));
 
   // Blocks writes through a symlinked folder that points outside the shared root.
@@ -44,6 +57,8 @@ export function createSync(root: string, { ignore, maxSize, onChange, log = cons
     return r === realRoot || r.startsWith(realRoot + path.sep);
   }
 
+  // Lists the files under `dirRel`, skipping ignored names. Symlinks are neither files nor folders
+  // for a Dirent, so they are never followed.
   function walk(dirRel: string, out: string[] = []): string[] {
     let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dirRel ? abs(dirRel) : root, { withFileTypes: true }); } catch { return out; }
@@ -56,6 +71,7 @@ export function createSync(root: string, { ignore, maxSize, onChange, log = cons
     return out;
   }
 
+  // One file as a put message; null if it is not a regular file inside the root, too big or unreadable.
   function readFile(rel: string): PutMsg | null {
     try {
       const file = abs(rel);
@@ -67,6 +83,8 @@ export function createSync(root: string, { ignore, maxSize, onChange, log = cons
     } catch { return null; }
   }
 
+  // Runs once a path is quiet: turns its current state into a delete or a put for onChange,
+  // unless the content is what we last saw or wrote (same hash).
   function check(rel: string): void {
     let st: fs.Stats | undefined;
     try { st = fs.statSync(abs(rel)); } catch {}

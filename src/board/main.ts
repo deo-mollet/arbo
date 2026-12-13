@@ -1,7 +1,10 @@
 // Sketch board page. Compiled to public/board.js by `npm run build`.
+// It talks only to the local Arbo (127.0.0.1), which relays to the host. The host is the source of
+// truth for strokes; the page draws its own strokes at once and receives everyone else's.
 import type { BoardAction, BoardEvent, Point, Stroke, User } from '../protocol.ts';
 
 // ---------- Helpers ----------
+/** The one element matching `s` (the page is static: it is always there). */
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 type Kid = Node | string | null | undefined | false;
 // Builds DOM nodes; strings become text nodes, so names and paths from others can never inject HTML.
@@ -16,9 +19,12 @@ function h(tag: string, props: Record<string, any> = {}, ...kids: Kid[]): HTMLEl
   e.append(...kids.filter((x): x is Node | string => x != null && x !== false));
   return e;
 }
+/** First letter of a name for avatars, emoji-safe. */
 const initial = (name: string) => ([...name][0] || '?').toUpperCase();
+/** File name without its folders. */
 const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 const byName = (a: string, b: string) => a.localeCompare(b, 'fr', { sensitivity: 'base', numeric: true });
+/** "il y a 3 min" from a Date.now() timestamp. */
 function ago(at: number): string {
   const s = Math.round((Date.now() - at) / 1000);
   if (s < 10) return 'à l\'instant';
@@ -31,7 +37,9 @@ function svg(markup: string): Node { const t = document.createElement('template'
 const avatar = (name: string, color: string, cls = 'avatar') => h('span', { class: cls, style: { background: color }, 'aria-hidden': 'true' }, initial(name));
 
 // ---------- State ----------
+/** The last change to a file, shown in the tree. */
 interface Edit { user: string; color: string; verb: string; at: number }
+/** Everything the page knows; the render functions read it, `handle` writes it. */
 const S = {
   me: null as { name: string; color: string } | null,
   folder: '', users: [] as User[], usersKnown: false,
@@ -48,6 +56,7 @@ const S = {
 // ---------- Connection ----------
 const ws = new WebSocket(`ws://${location.host}`);
 const send = (m: BoardAction | { type: 'board'; token: string | null }) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
+// The token from the link proves this page was opened from the terminal, not by another site.
 ws.onopen = () => send({ type: 'board', token: new URLSearchParams(location.search).get('t') });
 ws.onclose = () => {
   setState('off', 'Hors ligne');
@@ -57,6 +66,7 @@ ws.onclose = () => {
 };
 ws.onmessage = e => handle(JSON.parse(e.data) as BoardEvent);
 
+/** Applies one event from the host to the state and the screen. */
 function handle(m: BoardEvent): void {
   switch (m.type) {
     case 'init':
@@ -115,15 +125,19 @@ function handle(m: BoardEvent): void {
   }
 }
 
+/** Connection badge in the header. */
 function setState(cls: string, text: string) { const el = $('#state'); el.className = `state ${cls}`; el.textContent = text; }
+/** Full-page message when the link is dead or the session ended. */
 function showOverlay([title, text]: [string, string]) {
   $('#ov-title').textContent = title; $('#ov-text').textContent = text; $('#overlay').hidden = false; $('#ov-reload').focus();
 }
 $('#ov-reload').onclick = () => location.reload();
+/** Short notice in the corner, gone after 3 s. */
 function toast(text: string) { const t = h('div', { class: 'toast' }, text); $('#toasts').append(t); setTimeout(() => t.remove(), 3200); }
 
 // ---------- Drawing ----------
 const canvas = $<HTMLCanvasElement>('#canvas'), ctx = canvas.getContext('2d')!;
+/** Sizes the canvas to its CSS box × devicePixelRatio so lines stay sharp, then redraws. */
 function resize() {
   const r = canvas.getBoundingClientRect(), dpr = devicePixelRatio || 1;
   canvas.width = r.width * dpr; canvas.height = r.height * dpr;
@@ -131,6 +145,7 @@ function resize() {
   redraw();
 }
 addEventListener('resize', resize);
+/** Draws stroke `s` from point `from` on: new points are added without redrawing the board. A single point is a dot. */
 function paint(s: Stroke, from = 1) {
   const p = s.pts;
   ctx.strokeStyle = ctx.fillStyle = s.color; ctx.lineWidth = s.w; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -140,7 +155,9 @@ function paint(s: Stroke, from = 1) {
   for (let i = from; i < p.length; i++) ctx.lineTo(...p[i]!);
   ctx.stroke();
 }
+/** Clears and draws every stroke again (after an erase, a clear or a resize). */
 function redraw() { ctx.clearRect(0, 0, canvas.width, canvas.height); for (const s of S.strokes.values()) paint(s); }
+/** Adds points to a stroke (created if new) and draws only the new part. */
 function addPts(id: string, color: string, w: number, pts: Point[]) {
   let s = S.strokes.get(id);
   if (!s) S.strokes.set(id, s = { id, color, w, pts: [] });
@@ -148,16 +165,20 @@ function addPts(id: string, color: string, w: number, pts: Point[]) {
   s.pts.push(...pts);
   paint(s, from);
 }
+/** Distance from (px, py) to the segment [a, b]. */
 function distToSegment(px: number, py: number, [ax, ay]: Point, [bx, by]: Point) {
   const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
   const t = len ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len)) : 0;
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
+/** Whether a circle of radius r at (x, y) touches stroke s (its width included): the eraser's hit test. */
 const touches = (s: Stroke, x: number, y: number, r: number) =>
   s.pts.some((p, i) => distToSegment(x, y, p, s.pts[i + 1] ?? p) <= r + s.w / 2);
 
+// current: id of the stroke being drawn; pending/toErase: waiting for the next send; frame: pending rAF.
 let current: string | null = null, pending: Point[] = [], toErase: string[] = [], erasing = false, lastCursor = 0, frame = 0;
 const pos = (e: PointerEvent): Point => { const r = canvas.getBoundingClientRect(); return [Math.round(e.clientX - r.left), Math.round(e.clientY - r.top)]; };
+/** Sends the points and erasures gathered since the last frame. */
 function flush() {
   frame = 0;
   if (current && pending.length) send({ type: 'draw', id: current, w: S.size, pts: pending });
@@ -165,11 +186,13 @@ function flush() {
   pending = []; toErase = [];
 }
 const later = () => { frame ||= requestAnimationFrame(flush); }; // one message per frame, not per mouse event
+/** Draws a point of my current stroke right away, and queues it for the host. */
 function addPoint(e: PointerEvent) {
   const p = pos(e);
   addPts(`${S.me!.name}:${current}`, S.me!.color, S.size, [p]);
   pending.push(p); later();
 }
+/** Removes every stroke under the eraser (any author) and queues the erasure. */
 function eraseAt(e: PointerEvent) {
   const [x, y] = pos(e);
   let hit = false;
@@ -191,6 +214,7 @@ canvas.onpointermove = e => {
 };
 canvas.onpointerup = canvas.onpointercancel = () => { flush(); current = null; erasing = false; };
 
+/** Removes my most recent stroke still on the board (someone may have erased some already). */
 function undo() {
   while (S.mine.length) {
     const id = S.mine.pop()!;
@@ -198,6 +222,7 @@ function undo() {
   }
   toast('Aucun trait à annuler');
 }
+/** Downloads the board as a PNG on the paper color (the canvas itself is transparent). */
 function exportPng() {
   const out = document.createElement('canvas');
   out.width = canvas.width; out.height = canvas.height;
@@ -216,11 +241,13 @@ function exportPng() {
 }
 
 // ---------- Tray ----------
+/** Pen or eraser; updates the buttons' pressed state for screen readers. */
 function setTool(tool: typeof S.tool) {
   S.tool = tool;
   canvas.classList.toggle('eraser', tool === 'eraser');
   document.querySelectorAll<HTMLElement>('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === tool)));
 }
+/** Line width in pixels; picking a size switches back to the pen. */
 function setSize(size: number) {
   S.size = size; setTool('pen');
   document.querySelectorAll<HTMLElement>('[data-size]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.size) === size)));
@@ -231,6 +258,7 @@ $('#undo').onclick = undo;
 $('#export').onclick = exportPng;
 
 let confirmTimer: number | undefined;
+// "Tout effacer" asks for confirmation, which cancels itself after 6 s.
 function askClear() { $('#clear').hidden = true; $('#confirm').hidden = false; $('#confirm-no').focus(); confirmTimer = setTimeout(cancelClear, 6000); }
 function cancelClear() { clearTimeout(confirmTimer); if ($('#confirm').hidden) return; $('#confirm').hidden = true; $('#clear').hidden = false; $('#clear').focus(); }
 $('#clear').onclick = askClear;
@@ -248,7 +276,9 @@ addEventListener('keydown', e => {
 });
 
 // ---------- Cursors ----------
+/** Other people's cursors by name; `idle` is the timer that fades one after 4 s without moving. */
 const cursors = new Map<string, HTMLElement & { idle?: number }>();
+/** Moves, creates or (gone) removes someone's cursor. */
 function moveCursor({ name, color = '#777', x = 0, y = 0, gone }: { name: string; color?: string; x?: number; y?: number; gone?: boolean }) {
   let c = cursors.get(name);
   if (gone) { c?.remove(); cursors.delete(name); return; }
@@ -267,7 +297,9 @@ function moveCursor({ name, color = '#777', x = 0, y = 0, gone }: { name: string
 
 // ---------- Team ----------
 let teamTimer = 0;
+/** Re-renders the team list at most every 250 ms (drawing sends many events). */
 const scheduleTeam = () => { teamTimer ||= setTimeout(() => { teamTimer = 0; renderTeam(); }, 250); };
+/** Who is online and what they are doing; schedules itself again when a "dessine…" status expires. */
 function renderTeam() {
   const now = Date.now();
   let nextExpiry = Infinity;
@@ -287,7 +319,9 @@ function renderTeam() {
 }
 
 // ---------- File tree ----------
+/** A folder of the tree: subfolders by name, and the full paths of its files. */
 interface Dir { dirs: Map<string, Dir>; files: string[] }
+/** Turns the flat list of paths into folders. */
 function buildTree(): Dir {
   const root: Dir = { dirs: new Map(), files: [] };
   for (const p of S.files) {
@@ -301,6 +335,7 @@ function buildTree(): Dir {
   return root;
 }
 const chevron = () => svg('<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>');
+/** One folder as a list: subfolders first (collapsible), then files, both sorted by name. */
 function branch(node: Dir, prefix: string): HTMLElement {
   const ul = h('ul');
   for (const [name, child] of [...node.dirs].sort((a, b) => byName(a[0], b[0]))) {
@@ -316,6 +351,7 @@ function branch(node: Dir, prefix: string): HTMLElement {
   for (const p of node.files.sort((a, b) => byName(base(a), base(b)))) ul.append(h('li', {}, fileRow(p)));
   return ul;
 }
+/** A file row, with the initial of its last editor; glows in their color for 6 s after a change. */
 function fileRow(p: string): HTMLElement {
   const ed = S.edits.get(p);
   const row = h('div', { class: 'file', title: ed ? `${p}\n${ed.verb} par ${ed.user}, ${ago(ed.at)}` : p }, h('span', { class: 'fname' }, base(p)));
@@ -329,6 +365,7 @@ function fileRow(p: string): HTMLElement {
   }
   return row;
 }
+/** Redraws the whole tree, or the empty-folder message. */
 function renderTree() {
   $('#file-count').textContent = S.files.size ? `${S.files.size} dans ${S.folder}` : '';
   $('#tree').replaceChildren(S.files.size
@@ -337,6 +374,7 @@ function renderTree() {
 }
 
 // ---------- Activity ----------
+/** Adds a line at the top of the activity feed; keeps the last 60. */
 function logActivity(user: string, color: string, verb: string, path: string) {
   const log = $('#log');
   log.querySelector('.empty')?.remove();
@@ -347,12 +385,14 @@ function logActivity(user: string, color: string, verb: string, path: string) {
     h('time', { 'data-at': String(at), datetime: new Date(at).toISOString() }, ago(at))));
   while (log.children.length > 60) log.lastChild!.remove();
 }
+// Keeps "il y a …" times fresh.
 setInterval(() => {
   document.querySelectorAll<HTMLElement>('#log time').forEach(t => { t.textContent = ago(Number(t.dataset.at)); });
   renderTeam();
 }, 15000);
 
 // ---------- Small screens ----------
+/** Opens or closes the side panel, which is a drawer on small screens. */
 function togglePanel(open = !$('#panel').classList.contains('open')) {
   $('#panel').classList.toggle('open', open);
   $('#panel-toggle').setAttribute('aria-expanded', String(open));

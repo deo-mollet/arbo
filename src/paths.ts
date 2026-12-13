@@ -7,6 +7,7 @@ const DEFAULT_IGNORE = ['.git', 'node_modules', '.idea', '.vscode', '.DS_Store',
   '*___jb_tmp___', '*___jb_old___', '.arbo-tmp-*',
   '.env', '.env.*local', '.env.development', '.env.production', '.env.test', '*.pem', '*.key', '*.p12', 'id_rsa*', 'id_ed25519*'];
 
+/** True if the relative path, or one of its folders, matches an ignore pattern. */
 export type Ignore = (rel: string) => boolean;
 
 /** Returns a clean "a/b/c" path, or null if it could point outside the shared root. */
@@ -18,6 +19,7 @@ export function safeRel(p: unknown): string | null {
   return n;
 }
 
+/** The ignore test for a shared root: the defaults plus each line of its .arboignore (`*` wildcard, `#` comment). */
 export function makeIgnore(root: string): Ignore {
   const pats = [...DEFAULT_IGNORE];
   try {

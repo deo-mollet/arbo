@@ -1,6 +1,7 @@
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 
+// Colors only in a real terminal, and never when NO_COLOR is set.
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code: number) => (s: unknown) => (color ? `\x1b[${code}m${s}\x1b[0m` : String(s));
 export const style = { bold: paint(1), dim: paint(2), red: paint(31), green: paint(32), yellow: paint(33), cyan: paint(36) };
@@ -14,10 +15,15 @@ function format(line: string): string {
 }
 
 export interface Terminal {
+  /** The readline interface: listen to 'line' for typed commands, 'close' for Ctrl+C. */
   rl: readline.Interface;
+  /** Prints text as is, above the pending question. */
   print(text: string): void;
+  /** Prints a status line with the time, colored by its first character. */
   log(line: string): void;
+  /** Shows a question that stays at the bottom until done(); rings the bell. */
   ask(question: string): void;
+  /** The question was answered: stop redrawing it. */
   done(): void;
 }
 
@@ -37,6 +43,7 @@ export function terminal(): Terminal {
   };
 }
 
+/** Opens `url` in the default browser; fails silently (the link is printed anyway). */
 export function openInBrowser(url: string): void {
   const [cmd, args] = process.platform === 'darwin' ? ['open', [url]]
     : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]

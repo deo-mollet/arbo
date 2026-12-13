@@ -1,3 +1,4 @@
+// The client: connects to the host, mirrors the shared folder locally and relays the board tabs.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -9,15 +10,23 @@ import { serveBoard } from './board-server.ts';
 import type { Msg } from './protocol.ts';
 
 export interface JoinOptions {
+  /** Name shown to the others; refused by the host if already taken. */
   name: string;
+  /** Session code from the invitation. */
   code: string;
+  /** Largest file accepted, in bytes. Default 10 MB. */
   maxSize?: number;
+  /** Where status lines go. */
   log?: (line: string) => void;
 }
 
 /** The connection to the host; listen to 'close' to know when the session ends. */
 export type Session = WebSocket & { boardUrl: Promise<string> };
 
+/**
+ * Connects to the host at `addr` ("ip:port") and mirrors the shared folder into `dir` (created if missing).
+ * Steps: nonce exchange, encrypted hello, wait for approval, manifest (first sync), then live sync.
+ */
 export function join(addr: string, dir: string, { name, code, maxSize = 10 * 1024 * 1024, log = console.log }: JoinOptions): Session {
   const root = path.resolve(dir);
   fs.mkdirSync(root, { recursive: true });
@@ -25,6 +34,7 @@ export function join(addr: string, dir: string, { name, code, maxSize = 10 * 102
   const nonce = crypto.randomBytes(16);
   let ch: Channel | null = null, accepted = false, hostName = 'l\'hôte', people: string[] | null = null;
   const waiting = new Set<string>(); // files requested during the first sync
+  // Encrypts and sends; does nothing before the handshake or after the close (and ignores null).
   const send = (msg: object | null) => { if (msg && ch && ws.readyState === 1) ws.send(ch.seal(msg)); };
   const sync = createSync(root, { ignore: makeIgnore(root), maxSize, log, onChange: send });
 
@@ -38,6 +48,7 @@ export function join(addr: string, dir: string, { name, code, maxSize = 10 * 102
   });
 
   ws.on('open', () => { log(`  Connexion à ${addr}…`); ws.send(JSON.stringify({ type: 'nonce', n: nonce.toString('base64') })); });
+  // First frame from the host: its nonce. Every later frame is encrypted with the derived keys.
   ws.on('message', (raw, isBinary) => {
     if (!ch) {
       const theirs = readNonce(raw as Buffer, isBinary);
