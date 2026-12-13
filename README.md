@@ -23,7 +23,8 @@
   <a href="#tableau-croquis">Tableau croquis</a> ·
   <a href="#sécurité">Sécurité</a> ·
   <a href="#dépannage">Dépannage</a> ·
-  <a href="docs/protocole.md">Fonctionnement interne</a>
+  <a href="docs/protocole.md">Fonctionnement interne</a> ·
+  <a href="docs/code.md">Guide du code</a>
 </p>
 
 <p align="center">
@@ -274,6 +275,8 @@ arbo/
 ├── scripts/build.ts     Assemblage avec esbuild
 └── test/arbo.test.ts    Tests (node:test)
 ```
+
+Le [guide du code](docs/code.md) explique le rôle de chaque module, le trajet d'un fichier enregistré et où modifier quoi.
 
 Les contributions sont bienvenues : ouvre une [issue](https://github.com/deo-mollet/arbo/issues) pour discuter d'une idée, ou une pull request avec un test.
 
